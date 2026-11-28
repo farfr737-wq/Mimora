@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-data class Pet(val id: String, val name: String, val bodyColor: Int, val eyeColor: Int)
+data class Pet(val id: String, val name: String, val bodyColor: Int, val eyeColor: Int, val born: Long = System.currentTimeMillis())
 
 object Store {
     /** Радиус «дома» в метрах: дальше этого Mimora достаёт карту. */
@@ -25,7 +25,7 @@ object Store {
                 val arr = JSONArray(raw)
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
-                    out.add(Pet(o.getString("id"), o.getString("name"), o.getInt("body"), o.getInt("eye")))
+                    out.add(Pet(o.getString("id"), o.getString("name"), o.getInt("body"), o.getInt("eye"), o.optLong("born", 0L)))
                 }
             } catch (_: Exception) {
             }
@@ -43,7 +43,7 @@ object Store {
         for (p in list) {
             arr.put(
                 JSONObject().put("id", p.id).put("name", p.name)
-                    .put("body", p.bodyColor).put("eye", p.eyeColor)
+                    .put("body", p.bodyColor).put("eye", p.eyeColor).put("born", p.born)
             )
         }
         prefs(c).edit().putString("pets", arr.toString()).apply()
@@ -92,5 +92,12 @@ object Store {
         val la = prefs(c).getString("home_lat", null)?.toDoubleOrNull()
         val lo = prefs(c).getString("home_lon", null)?.toDoubleOrNull()
         return if (la != null && lo != null) Pair(la, lo) else null
+    }
+
+    /** Привязанность питомца к тебе, 0..100. Влияет на реакцию на нажатия и на «нежности». */
+    fun affection(c: Context, petId: String): Float = prefs(c).getFloat("aff_$petId", 10f)
+
+    fun setAffection(c: Context, petId: String, v: Float) {
+        prefs(c).edit().putFloat("aff_$petId", v.coerceIn(0f, 100f)).apply()
     }
 }

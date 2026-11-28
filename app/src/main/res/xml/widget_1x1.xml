@@ -5,10 +5,11 @@
     android:initialLayout="@layout/widget_single"
     android:minWidth="40dp"
     android:minHeight="40dp"
-    android:previewImage="@drawable/ic_launcher"
+    android:previewImage="@drawable/preview_1x1"
+    android:previewLayout="@layout/preview_1x1"
     android:resizeMode="none"
     android:targetCellWidth="1"
     android:targetCellHeight="1"
-    android:updatePeriodMillis="0"
+    android:updatePeriodMillis="1800000"
     android:widgetCategory="home_screen"
     android:widgetFeatures="reconfigurable" />

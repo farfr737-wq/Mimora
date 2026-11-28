@@ -160,7 +160,7 @@ class MainActivity : Activity() {
                 setPadding(dp(12), 0, 0, 0)
             }
             col.addView(tv(p.name, 18f, true))
-            col.addView(tv("нажми на него, чтобы разозлить", 12f, false, 0xFF8B98A5.toInt()))
+            col.addView(tv("потыкай: реакция зависит от настроения и от того, как он к тебе привязан", 12f, false, 0xFF8B98A5.toInt()))
             if (pets.size > 1) {
                 col.addView(btn("Удалить") {
                     Store.removePet(this, p.id)

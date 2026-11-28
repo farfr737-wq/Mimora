@@ -19,6 +19,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.media.AudioManager
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -31,7 +32,7 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * Живое сердце виджетов: пока экран включён, раз в ~0.45 с обновляет картинки,
+ * Живое сердце виджетов: пока экран включён, раз в ~0.09 с обновляет картинки,
  * слушает акселерометр (тряска), геолокацию (ушли от дома), заряд и музыку.
  */
 class MimoraService : Service(), SensorEventListener, LocationListener {
@@ -115,15 +116,29 @@ class MimoraService : Service(), SensorEventListener, LocationListener {
     }
 
     private fun step() {
-        Engine.readBattery(this)
-        Engine.env.music = try {
-            getSystemService(AudioManager::class.java).isMusicActive
-        } catch (_: Exception) {
-            false
+        // тяжёлые опросы среды — раз в секунду, а кадры анимации — каждые STEP_MS
+        if (ticks % 11 == 0) {
+            Engine.readBattery(this)
+            Engine.env.music = try {
+                getSystemService(AudioManager::class.java).isMusicActive
+            } catch (_: Exception) {
+                false
+            }
+            Engine.env.far = computeFar()
+            Engine.env.online = try {
+                getSystemService(ConnectivityManager::class.java).activeNetwork != null
+            } catch (_: Exception) {
+                true
+            }
+            Engine.env.headset = try {
+                val am = getSystemService(AudioManager::class.java)
+                am.isWiredHeadsetOn || am.isBluetoothA2dpOn
+            } catch (_: Exception) {
+                false
+            }
         }
-        Engine.env.far = computeFar()
         ticks++
-        if (ticks % 20 == 0 && Engine.widgetCount(this) == 0 && !Engine.appVisible) {
+        if (ticks % 100 == 0 && Engine.widgetCount(this) == 0 && !Engine.appVisible) {
             alive = false
             stopSelf()
             return
@@ -144,8 +159,12 @@ class MimoraService : Service(), SensorEventListener, LocationListener {
     private fun registerSensor() {
         if (sensorOn) return
         val sm = getSystemService(SensorManager::class.java)
-        val acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
-        sm.registerListener(this, acc, SensorManager.SENSOR_DELAY_GAME)
+        sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
+            sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+        }
+        sm.getDefaultSensor(Sensor.TYPE_LIGHT)?.let {
+            sm.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+        }
         sensorOn = true
     }
 
@@ -156,9 +175,15 @@ class MimoraService : Service(), SensorEventListener, LocationListener {
     }
 
     override fun onSensorChanged(e: SensorEvent) {
+        if (e.sensor.type == Sensor.TYPE_LIGHT) {
+            Engine.env.lux = e.values[0]
+            return
+        }
         val x = e.values[0]
         val y = e.values[1]
         val z = e.values[2]
+        // наклон телефона (сглаженный) — питомцы съезжают и смотрят в сторону наклона
+        Engine.env.tiltX += (x - Engine.env.tiltX) * 0.06f
         val mag = sqrt(x * x + y * y + z * z)
         if (abs(mag - SensorManager.GRAVITY_EARTH) > 11f) {
             val now = System.currentTimeMillis()
