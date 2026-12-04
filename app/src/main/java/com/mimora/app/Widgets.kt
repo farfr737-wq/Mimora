@@ -9,6 +9,7 @@ import android.content.Intent
 abstract class BaseWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         Engine.readBattery(context)
+        Engine.syncWorld(context)
         for (id in appWidgetIds) {
             try {
                 Engine.render(context, appWidgetManager, id, true)

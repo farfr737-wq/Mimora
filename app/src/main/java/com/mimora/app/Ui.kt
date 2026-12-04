@@ -25,26 +25,23 @@ fun Context.btn(text: String, onClick: () -> Unit): Button =
         setOnClickListener { onClick() }
     }
 
-/** Живой предпросмотр Mimora внутри приложения (30 кадров/с). Нажми — отреагирует так же, как на рабочем столе. */
+/** Живой предпросмотр Mimora внутри приложения. Нажми — разозлится. */
 class PetView(ctx: Context, private val pet: Pet) : View(ctx) {
-    private val rt = PetRt().also { r ->
-        r.petId = pet.id
-        r.affection = if (pet.id == "draft") 10f else Store.affection(ctx, pet.id)
-    }
+    private val rt = PetRt()
 
     init {
-        setOnClickListener { Engine.reactTap(context, pet, rt, System.currentTimeMillis()) }
+        setOnClickListener { rt.angryUntil = System.currentTimeMillis() + 2500 }
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val now = System.currentTimeMillis()
-        val mood = Brain.current(pet, rt, Engine.env, now)
-        Brain.animate(pet, rt, mood, Engine.env, now)
+        val mood = Brain.mood(rt, Engine.env, now)
+        Brain.animate(rt, Engine.env, mood, now)
         Renderer.draw(
-            canvas, width / 2f, height / 2f, min(width, height) * Engine.BODY_K,
+            canvas, width / 2f, height / 2f, min(width, height) * 0.76f,
             pet, rt, mood, Engine.env, now
         )
-        postInvalidateOnAnimation()
+        postInvalidateDelayed(33)
     }
 }

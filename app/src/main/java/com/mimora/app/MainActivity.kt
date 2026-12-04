@@ -96,6 +96,23 @@ class MainActivity : Activity() {
             homeStatus.text = homeText()
         })
 
+        root.addView(section("Карта и места"))
+        root.addView(
+            tv(
+                "Карта закрыта туманом и открывается там, где ты гуляешь. Сохраняй школу, магазин, ТЦ " +
+                    "и стройте маршруты: Mimora подскажет «теперь налево».", 13f, false, 0xFFA9B6C3.toInt()
+            )
+        )
+        root.addView(btn("Открыть карту") { startActivity(Intent(this, MapActivity::class.java)) })
+        root.addView(
+            android.widget.CheckBox(this).apply {
+                text = "Озвучивать подсказки маршрута"
+                setTextColor(0xFFE6EDF3.toInt())
+                isChecked = Store.voice(this@MainActivity)
+                setOnCheckedChangeListener { _, v -> Store.setVoice(this@MainActivity, v) }
+            }
+        )
+
         root.addView(section("Разрешения"))
         root.addView(btn("Геолокация") {
             requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 1)
@@ -130,6 +147,7 @@ class MainActivity : Activity() {
         super.onResume()
         Engine.appVisible = true
         Engine.readBattery(this)
+        Engine.syncWorld(this)
         MimoraService.start(this)
     }
 
@@ -160,7 +178,7 @@ class MainActivity : Activity() {
                 setPadding(dp(12), 0, 0, 0)
             }
             col.addView(tv(p.name, 18f, true))
-            col.addView(tv("потыкай: реакция зависит от настроения и от того, как он к тебе привязан", 12f, false, 0xFF8B98A5.toInt()))
+            col.addView(tv("нажми на него, чтобы разозлить", 12f, false, 0xFF8B98A5.toInt()))
             if (pets.size > 1) {
                 col.addView(btn("Удалить") {
                     Store.removePet(this, p.id)

@@ -7,13 +7,20 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
- * Рисует Mimora. Все координаты в «юнитах»: тело — квадрат от -50 до 50 с центром в (0,0).
- * Все выражения (глаза, рот, цвет) — непрерывные параметры из PetRt, поэтому переходы плавные.
+ * Рисует Mimora. Координаты в «юнитах»: тело — квадрат от -50 до 50 с центром (0,0).
+ * Все параметры (подпрыгивание, глаза, цвет, румянец…) плавно доезжают до целевых значений
+ * по времени, поэтому смена настроения выглядит как переход, а не как переключение кадров.
  */
 object Renderer {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -24,71 +31,129 @@ object Renderer {
     }
     private val path = Path()
     private val rect = RectF()
-    private val corner = CornerPathEffect(2.5f)
+    private val hsv = FloatArray(3)
+    private val cornerFx = CornerPathEffect(2.2f)
+    private val TWO_PI = (2.0 * PI).toFloat()
 
-    private val ghostNames = arrayOf("призрак", "ghost", "привид")
-    private val kingNames = arrayOf("король", "корол", "king", "queen", "царь")
-    private val catNames = arrayOf("кот", "кош", "cat", "kitty", "neko")
-
-    private fun has(name: String, keys: Array<String>): Boolean {
-        val n = name.lowercase()
-        for (k in keys) if (n.contains(k)) return true
-        return false
-    }
-
-    private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
-
-    private fun mix(a: Int, b: Int, t: Float): Int {
+    private fun mix(a: Int, b: Int, t0: Float): Int {
+        val t = t0.coerceIn(0f, 1f)
         val r = (Color.red(a) * (1 - t) + Color.red(b) * t).toInt()
         val g = (Color.green(a) * (1 - t) + Color.green(b) * t).toInt()
         val bl = (Color.blue(a) * (1 - t) + Color.blue(b) * t).toInt()
         return Color.rgb(r, g, bl)
     }
 
-    private fun rgb(v: FloatArray) =
-        Color.rgb(v[0].toInt().coerceIn(0, 255), v[1].toInt().coerceIn(0, 255), v[2].toInt().coerceIn(0, 255))
-
     private fun al(col: Int, a: Float): Int =
-        Color.argb((Color.alpha(col) * a.coerceIn(0f, 1f)).toInt(), Color.red(col), Color.green(col), Color.blue(col))
+        (col and 0x00FFFFFF) or ((a.coerceIn(0f, 1f) * 255f).toInt() shl 24)
 
-    private fun easeOutBack(x: Float): Float {
-        val c1 = 1.70158f
-        val c3 = c1 + 1f
-        val u = x.coerceIn(0f, 1f) - 1f
-        return 1f + c3 * u * u * u + c1 * u * u
-    }
+    private fun ease(cur: Float, target: Float, k: Float) = cur + (target - cur) * k
 
-    fun draw(
-        c: Canvas, cx: Float, cy: Float, size: Float,
-        pet: Pet, rt: PetRt, mood: Mood, env: Env, now: Long
-    ) {
+    fun draw(c: Canvas, cx: Float, cy: Float, size: Float, pet: Pet, rt: PetRt, mood: Mood, env: Env, now: Long) {
         val s = size / 100f
-        val t = now / 1000f + rt.phase
+        val dt = if (rt.drawT == 0L) 0.016f else ((now - rt.drawT) / 1000f).coerceIn(0f, 0.3f)
+        rt.drawT = now
+        val tt = (now % 100_000_000L) / 1000f
+
+        // ---- целевые значения для текущего настроения ----
+        var bob = 0.6f
+        var freq = 2f
+        var rot = 0f
+        var sway = 0f
+        var open = 1f
+        var droop = 0f
+        var lift = 0f
+        var tilt = 0f
+        var angry = 0f
+        var sick = 0f
+        var happy = 0f
+        var love = 0f
+        var hot = 0f
+        var glow = 0f
+        var squint = 0f
+        var blush = 0f
+        when (mood) {
+            Mood.ENERGETIC -> { bob = 6f; freq = 7f; open = 1.08f }
+            Mood.HAPPY -> { bob = 5f; freq = 8f; happy = 1f; blush = 0.8f }
+            Mood.ANGRY -> { angry = 1f; blush = 1f; sway = 1.6f; freq = 34f; bob = 0f }
+            Mood.SICK -> { sick = 1f; rot = 7f; freq = 3.2f; bob = 0.8f }
+            Mood.TIRED -> { open = if (env.battery <= 15) 0.3f else 0.5f; droop = 1f; bob = 0.9f; freq = 1.2f; tilt = -2f }
+            Mood.SLEEP -> { open = 0.05f; droop = 1f; bob = 1f; freq = 1f }
+            Mood.MAP -> { open = 0.8f; bob = 0.5f }
+            Mood.MUSIC -> { rot = 6f; bob = 3f; freq = 5.5f }
+            Mood.STARTLED -> { open = 1.15f; lift = 5f; bob = 0f }
+            Mood.LOVE -> { love = 1f; blush = 0.9f; bob = 3f; freq = 3.6f }
+            Mood.HOT -> { hot = 1f; open = 0.55f; bob = 0.8f; freq = 10f; blush = 0.6f }
+            Mood.THINK -> { tilt = 5f; bob = 0.7f }
+            Mood.WALK -> { bob = 3f; freq = 9f; rot = 2f; tilt = 2f }
+            Mood.GLOW -> { glow = 1f; open = 1.1f; bob = 0.5f }
+            Mood.SQUINT -> { squint = 1f; open = 0.35f; bob = 0.4f }
+            Mood.DANCE -> { rot = 11f; bob = 5.5f; freq = 6.5f; happy = 0.7f; blush = 0.6f }
+            else -> {}
+        }
+
+        // ---- плавное движение к целям ----
+        val k = 1f - exp(-dt * 6f)
+        rt.bob = ease(rt.bob, bob, k)
+        rt.freq = ease(rt.freq, freq, k)
+        rt.rot = ease(rt.rot, rot, k)
+        rt.sway = ease(rt.sway, sway, k)
+        rt.open = ease(rt.open, open, k)
+        rt.droop = ease(rt.droop, droop, k)
+        rt.lift = ease(rt.lift, lift, 1f - exp(-dt * 14f))
+        rt.tilt = ease(rt.tilt, tilt, k)
+        rt.angry = ease(rt.angry, angry, 1f - exp(-dt * 12f))
+        rt.sick = ease(rt.sick, sick, k)
+        rt.happy = ease(rt.happy, happy, 1f - exp(-dt * 9f))
+        rt.love = ease(rt.love, love, k)
+        rt.hot = ease(rt.hot, hot, k)
+        rt.glow = ease(rt.glow, glow, k)
+        rt.squint = ease(rt.squint, squint, k)
+        rt.blush = ease(rt.blush, blush, k)
+        rt.pose = ease(rt.pose, if (now < rt.poseUntil) 1f else 0f, 1f - exp(-dt * 12f))
+        if (mood != rt.lastMood) {
+            rt.lastMood = mood
+            rt.fade = 0f
+        }
+        rt.fade = min(1f, rt.fade + dt * 3.5f)
+        val fd = rt.fade
+        rt.phase += dt * rt.freq
+        if (rt.phase > TWO_PI * 100f) rt.phase -= TWO_PI * 100f
+
+        // ---- преобразование ----
+        val hop = abs(sin(rt.phase)).pow(0.8f)
+        val frac = min(1f, rt.bob / 6f)
+        val sy = 1f - 0.07f * frac * (1f - hop).pow(3) + 0.03f * frac * hop
+        val sx = 1f / sqrt(sy)
+        val dy = -rt.bob * hop - rt.lift - 4f * rt.pose
+        val rotNow = rt.rot * sin(rt.phase) + rt.poseDir * 7f * rt.pose + rt.tilt
+        val swayX = rt.sway * sin(rt.phase)
+
+        // ---- цвета ----
         var body = pet.bodyColor
         var eye = pet.eyeColor
-        if (rt.tintAmt > 0.01f) body = mix(body, rgb(rt.tint), rt.tintAmt)
-        if (rt.eyeAmt > 0.01f) eye = mix(eye, rgb(rt.eyeCol), rt.eyeAmt)
-        val ghost = has(pet.name, ghostNames)
-        val pop = easeOutBack((now - rt.moodSince) / 380f)
+        if (rt.angry > 0.01f) {
+            body = mix(body, 0xFFB3261E.toInt(), 0.55f * rt.angry)
+            eye = mix(eye, 0xFFFF3B30.toInt(), rt.angry)
+        }
+        if (rt.sick > 0.01f) {
+            body = mix(body, 0xFF3F8F3F.toInt(), 0.5f * rt.sick)
+            eye = mix(eye, 0xFFD7F5A8.toInt(), rt.sick)
+        }
+        if (rt.hot > 0.01f) body = mix(body, 0xFFD9482B.toInt(), 0.45f * rt.hot)
+        if (now < rt.rainbowUntil) {
+            hsv[0] = (tt * 140f) % 360f; hsv[1] = 0.75f; hsv[2] = 0.75f
+            body = Color.HSVToColor(hsv)
+            hsv[0] = (tt * 140f + 180f) % 360f; hsv[1] = 0.6f; hsv[2] = 1f
+            eye = Color.HSVToColor(hsv)
+        }
 
-        // тень на земле: сжимается, когда прыгает
-        val sh = (1f + rt.dy * 0.03f).coerceIn(0.55f, 1.1f)
         c.save()
-        c.translate(cx, cy)
+        c.translate(cx + swayX * s, cy + dy * s)
+        c.rotate(rotNow)
         c.scale(s, s)
-        fill.color = Color.argb((46 * sh).toInt(), 0, 0, 0)
-        rect.set(-34f * sh, 52f, 34f * sh, 60f)
-        c.drawOval(rect, fill)
-        c.restore()
-
-        c.save()
-        if (ghost) c.saveLayerAlpha(null, 150)
-        val gy = if (ghost) 3f * sin(t * 1.6f) - 3f else 0f
-        c.translate(cx + rt.dx * s, cy + (rt.dy + gy) * s)
-        c.rotate(rt.rot)
-        c.scale(s * rt.sx, s * rt.sy)
-
-        if (has(pet.name, catNames)) drawEars(c, body)
+        c.translate(0f, 50f)
+        c.scale(sx, sy)
+        c.translate(0f, -50f)
 
         // тело
         fill.color = body
@@ -99,372 +164,421 @@ object Renderer {
         rect.set(-49.4f, -49.4f, 49.4f, 49.4f)
         c.drawRoundRect(rect, 12.4f, 12.4f, line)
 
-        // щёки
+        // румянец
         if (rt.blush > 0.02f) {
-            fill.color = al(mix(0xFFFF7A9C.toInt(), 0xFFFF2D2D.toInt(), rt.anger), 0.65f * rt.blush)
+            fill.color = al(mix(0xFFFF7A9C.toInt(), 0xFFFF2D2D.toInt(), rt.angry), 0.65f * rt.blush)
             rect.set(-36f, 10f, -24f, 18f); c.drawOval(rect, fill)
             rect.set(24f, 10f, 36f, 18f); c.drawOval(rect, fill)
         }
 
-        drawEyes(c, rt, mood, now, eye, t)
-        drawMouth(c, rt, eye)
-        drawShades(c, rt)
-        drawExtras(c, rt, mood, env, eye, t, now, pop)
-        drawAccessories(c, pet, rt, mood, env, t)
-        drawStatus(c, env, t)
-        if (ghost) c.restore()
-        c.restore()
+        drawEyes(c, rt, eye, tt, now)
+        if (rt.squint > 0.02f) drawSunglasses(c, rt.squint)
+        drawMouth(c, mood, eye, fd, tt)
+        drawExtras(c, mood, eye, fd, tt, env)
+        drawAccessory(c, env, eye, tt)
+        drawStatus(c, env, tt)
 
-        // частицы — в неповёрнутых координатах
-        c.save()
-        c.translate(cx, cy)
-        c.scale(s, s)
-        drawParticles(c, rt, eye)
         c.restore()
     }
 
-    // ───────────────────────── глаза ─────────────────────────
-
-    private fun heartPath(cx: Float, cy: Float, r: Float) {
-        path.reset()
-        path.moveTo(cx, cy + r * 0.9f)
-        path.cubicTo(cx - r * 1.5f, cy - r * 0.1f, cx - r * 0.9f, cy - r * 1.1f, cx, cy - r * 0.4f)
-        path.cubicTo(cx + r * 0.9f, cy - r * 1.1f, cx + r * 1.5f, cy - r * 0.1f, cx, cy + r * 0.9f)
-        path.close()
-    }
-
-    private fun drawEyes(c: Canvas, rt: PetRt, mood: Mood, now: Long, eye: Int, t: Float) {
+    private fun drawEyes(c: Canvas, rt: PetRt, eye: Int, tt: Float, now: Long) {
         val lx = rt.lookX * 4f
         val ly = rt.lookY * 3f
-        val pb = (now - rt.blinkStart).toFloat() / rt.blinkMs
-        val blinkMul = if (pb in 0f..1f && mood != Mood.SLEEP) 1f - 0.93f * sin(PIF * pb) else 1f
-        val rectW = (1f - maxOf(rt.arc, rt.spiral, rt.heart)).coerceIn(0f, 1f)
-        val wp = if (rt.quirk == Quirk.WINK) ((now - rt.quirkStart) / Quirk.WINK.ms.toFloat()).coerceIn(0f, 1f) else 0f
-        val bright = mood == Mood.ENERGETIC || mood == Mood.PARTY || mood == Mood.FULL
-
-        for (i in 0..1) {
-            val side = if (i == 0) -1 else 1
+        val since = now - rt.blinkStart
+        val bl = when {
+            since < 0L -> 0f
+            since < 70L -> since / 70f
+            since < 170L -> 1f - (since - 70L) / 100f
+            else -> 0f
+        }
+        val openEff = rt.open * (1f - 0.93f * bl)
+        val rectA = ((1f - rt.happy) * (1f - rt.love) * (1f - rt.sick)).coerceIn(0f, 1f)
+        for (side in intArrayOf(-1, 1)) {
             val ex = side * 22f + lx
-            var wink = 1f
-            if (rt.quirk == Quirk.WINK && side == rt.winkSide) wink = 1f - 0.92f * sin(PIF * wp)
-
-            if (rt.glow > 0.02f) {
-                for (g in 3 downTo 1) {
-                    fill.color = al(eye, rt.glow * 0.10f * (4 - g))
-                    c.drawCircle(ex, -9.5f + ly, 14f + g * 6f, fill)
-                }
-            }
-            if (rectW > 0.02f) {
-                val o = (rt.open * rt.eyeMul * blinkMul * wink).coerceAtLeast(0.05f)
-                val hh = maxOf(1.1f, 20.5f * o)
-                val droop = ((1f - rt.open) / 0.5f).coerceIn(0f, 1f)
-                val cyE = lerp(-9.5f, 11f - hh, droop) + ly
+            if (rectA > 0.02f) {
+                val hh = max(1.1f, 20.5f * openEff)
+                val cyE = (-9.5f + ly) + ((11f - hh + ly) - (-9.5f + ly)) * rt.droop
                 val top = cyE - hh
                 val bot = cyE + hh
-                val tilt = rt.anger * 11f
-                val tl = if (side < 0) top else top + tilt
-                val tr = if (side < 0) top + tilt else top
+                if (rt.glow > 0.02f) {
+                    for (j in 1..3) {
+                        fill.color = al(eye, 0.10f * rt.glow * (4 - j) * rectA)
+                        rect.set(ex - 11f - j * 3f, top - j * 3f, ex + 11f + j * 3f, bot + j * 3f)
+                        c.drawRoundRect(rect, 4f + j * 2f, 4f + j * 2f, fill)
+                    }
+                }
+                val slant = 11f * rt.angry
+                val tl = top + if (side > 0) slant else 0f
+                val trr = top + if (side < 0) slant else 0f
                 path.reset()
                 path.moveTo(ex - 11f, tl)
-                path.lineTo(ex + 11f, tr)
-                path.lineTo(ex + 11f, maxOf(bot, maxOf(tl, tr) + 1f))
-                path.lineTo(ex - 11f, maxOf(bot, maxOf(tl, tr) + 1f))
+                path.lineTo(ex + 11f, trr)
+                path.lineTo(ex + 11f, bot)
+                path.lineTo(ex - 11f, bot)
                 path.close()
-                fill.color = al(eye, rectW)
-                fill.pathEffect = corner
+                fill.color = al(eye, rectA)
+                fill.pathEffect = cornerFx
                 c.drawPath(path, fill)
                 fill.pathEffect = null
-                if (bright && o > 0.5f) {
-                    fill.color = al(0xCCFFFFFF.toInt(), rectW)
+                if (rt.open > 1.05f && hh > 8f) {
+                    fill.color = al(Color.WHITE, 0.8f * rectA * min(1f, (rt.open - 1.05f) / 0.03f))
                     rect.set(ex - 8f, top + 3f, ex - 3.5f, top + 8f)
                     c.drawRoundRect(rect, 1f, 1f, fill)
                 }
             }
-            if (rt.arc > 0.02f) {
-                line.color = al(eye, rt.arc)
+            if (rt.happy > 0.02f) {
+                line.color = al(eye, rt.happy)
                 line.strokeWidth = 5f
                 path.reset()
-                path.moveTo(ex - 10f, -2f)
-                path.quadTo(ex, -24f + ly * 0.5f, ex + 10f, -2f)
+                path.moveTo(ex - 10f, -2f + ly * 0.5f)
+                path.quadTo(ex, -24f + ly * 0.5f, ex + 10f, -2f + ly * 0.5f)
                 c.drawPath(path, line)
             }
-            if (rt.spiral > 0.02f) {
+            if (rt.love > 0.02f) {
+                val r = 7f * (1f + 0.12f * sin(tt * 8f))
+                val y = -8f + ly * 0.5f
+                fill.color = al(0xFFFF4D79.toInt(), rt.love)
+                c.drawCircle(ex - r * 0.9f, y - r * 0.4f, r, fill)
+                c.drawCircle(ex + r * 0.9f, y - r * 0.4f, r, fill)
                 path.reset()
-                val ph = t * 9f
-                for (k in 0..56) {
-                    val th = k * 0.38f
+                path.moveTo(ex - r * 1.78f, y - r * 0.1f)
+                path.lineTo(ex + r * 1.78f, y - r * 0.1f)
+                path.lineTo(ex, y + r * 2.1f)
+                path.close()
+                c.drawPath(path, fill)
+            }
+            if (rt.sick > 0.02f) {
+                path.reset()
+                val ph = tt * 7f
+                for (i in 0..56) {
+                    val th = i * 0.38f
                     val r = 0.46f * th
                     val x = ex + r * cos(th + ph)
                     val y = -9.5f + r * sin(th + ph)
-                    if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 }
-                line.color = al(eye, rt.spiral)
+                line.color = al(eye, rt.sick)
                 line.strokeWidth = 2.6f
                 c.drawPath(path, line)
             }
-            if (rt.heart > 0.02f) {
-                val beat = 1f + 0.14f * maxOf(0f, sin(t * 7f))
-                heartPath(ex, -7f, 12f * beat * (0.6f + 0.4f * rt.heart))
-                fill.color = al(0xFFFF4D7D.toInt(), rt.heart)
+        }
+    }
+
+    private fun drawSunglasses(c: Canvas, a: Float) {
+        fill.color = al(0xFF0B0B0B.toInt(), 0.93f * a)
+        rect.set(-41f, -24f, -4f, 3f); c.drawRoundRect(rect, 7f, 7f, fill)
+        rect.set(4f, -24f, 41f, 3f); c.drawRoundRect(rect, 7f, 7f, fill)
+        line.color = al(0xFF0B0B0B.toInt(), a)
+        line.strokeWidth = 3f
+        c.drawLine(-4f, -15f, 4f, -15f, line)
+        line.color = al(Color.WHITE, 0.5f * a)
+        line.strokeWidth = 1.6f
+        c.drawLine(-35f, -19f, -28f, -19f, line)
+        c.drawLine(10f, -19f, 17f, -19f, line)
+    }
+
+    private fun drawMouth(c: Canvas, mood: Mood, eye: Int, fd: Float, tt: Float) {
+        line.color = al(eye, fd)
+        line.strokeWidth = 3f
+        fill.color = al(eye, fd)
+        path.reset()
+        when (mood) {
+            Mood.HAPPY, Mood.SQUINT -> {
+                path.moveTo(-9f, 26f); path.quadTo(0f, 38f, 9f, 26f)
+                c.drawPath(path, line)
+            }
+            Mood.MUSIC, Mood.WALK, Mood.ENERGETIC -> {
+                path.moveTo(-6f, 28f); path.quadTo(0f, 34f, 6f, 28f)
+                c.drawPath(path, line)
+            }
+            Mood.ANGRY -> {
+                path.moveTo(-8f, 34f); path.quadTo(0f, 26f, 8f, 34f)
+                c.drawPath(path, line)
+            }
+            Mood.SICK -> {
+                path.moveTo(-10f, 31f); path.quadTo(-5f, 25f, 0f, 31f); path.quadTo(5f, 37f, 10f, 31f)
+                c.drawPath(path, line)
+            }
+            Mood.TIRED -> {
+                if ((tt * 0.8f) % 5f < 0.6f) {
+                    rect.set(-5f, 26f, 5f, 38f)
+                    c.drawOval(rect, fill)
+                } else {
+                    c.drawLine(-5f, 31f, 5f, 31f, line)
+                }
+            }
+            Mood.SLEEP -> {
+                line.strokeWidth = 2f
+                c.drawCircle(0f, 31f, 2.7f + 0.9f * sin(tt * 1.5f), line)
+            }
+            Mood.STARTLED -> {
+                line.strokeWidth = 2.6f
+                rect.set(-5f, 26f, 5f, 38f)
+                c.drawOval(rect, line)
+            }
+            Mood.LOVE -> {
+                path.moveTo(-8f, 28f); path.quadTo(-4f, 35f, 0f, 28f); path.quadTo(4f, 35f, 8f, 28f)
+                c.drawPath(path, line)
+            }
+            Mood.HOT -> {
+                rect.set(-6f, 27f, 6f, 33f + 5f * abs(sin(tt * 6f)))
+                c.drawOval(rect, fill)
+            }
+            Mood.THINK -> c.drawLine(-3f, 31f, 9f, 29f, line)
+            Mood.DANCE -> {
+                path.moveTo(-11f, 26f); path.quadTo(0f, 46f, 11f, 26f); path.close()
                 c.drawPath(path, fill)
             }
+            Mood.GLOW -> {
+                line.strokeWidth = 2.4f
+                c.drawCircle(0f, 31f, 3f, line)
+            }
+            else -> {}
         }
     }
 
-    private fun drawShades(c: Canvas, rt: PetRt) {
-        val a = rt.shades
-        if (a < 0.02f) return
-        val dy = -(1f - a) * 30f
-        val lx = rt.lookX * 1.5f
-        fill.color = al(0xFF0B0B0F.toInt(), a)
-        for (side in intArrayOf(-1, 1)) {
-            val ex = side * 22f + lx
-            rect.set(ex - 15f, -27f + dy, ex + 15f, 6f + dy)
-            c.drawRoundRect(rect, 8f, 8f, fill)
-        }
-        line.color = al(0xFF0B0B0F.toInt(), a)
-        line.strokeWidth = 3f
-        c.drawLine(-7f + lx, -15f + dy, 7f + lx, -15f + dy, line)
-        c.drawLine(-37f + lx, -16f + dy, -50f, -20f + dy, line)
-        c.drawLine(37f + lx, -16f + dy, 50f, -20f + dy, line)
-        line.color = al(0x66FFFFFF, a)
-        line.strokeWidth = 2f
-        c.drawLine(-30f + lx, -22f + dy, -24f + lx, -14f + dy, line)
-        c.drawLine(14f + lx, -22f + dy, 20f + lx, -14f + dy, line)
-    }
-
-    // ───────────────────────── рот ─────────────────────────
-
-    private fun drawMouth(c: Canvas, rt: PetRt, eye: Int) {
-        val vis = rt.mouthVis
-        if (vis < 0.02f) return
-        val open = (rt.mouthOpen + rt.mouthAdd).coerceIn(0f, 1f)
-        if (open > 0.05f) {
-            fill.color = al(eye, vis * minOf(1f, open * 2f))
-            rect.set(-5f - open * 1.5f, 27f, 5f + open * 1.5f, 27f + 4f + 11f * open)
-            c.drawOval(rect, fill)
-        }
-        val a = vis * (1f - minOf(1f, open * 1.6f))
-        if (a < 0.02f) return
-        line.strokeWidth = 3f
-        val cv = rt.curve
-        if (rt.wave < 0.98f) {
-            line.color = al(eye, a * (1f - rt.wave))
-            path.reset()
-            path.moveTo(-8f, 30f - 4f * cv)
-            path.quadTo(0f, 30f + 9f * cv, 8f, 30f - 4f * cv)
-            c.drawPath(path, line)
-        }
-        if (rt.wave > 0.02f) {
-            line.color = al(eye, a * rt.wave)
-            path.reset()
-            path.moveTo(-10f, 31f); path.quadTo(-5f, 25f, 0f, 31f); path.quadTo(5f, 37f, 10f, 31f)
-            c.drawPath(path, line)
-        }
-    }
-
-    // ───────────────────────── детали настроения ─────────────────────────
-
-    private fun drawExtras(c: Canvas, rt: PetRt, mood: Mood, env: Env, eye: Int, t: Float, now: Long, pop: Float) {
-        fill.typeface = Typeface.DEFAULT_BOLD
-        fill.textAlign = Paint.Align.CENTER
+    private fun drawExtras(c: Canvas, mood: Mood, eye: Int, fd: Float, tt: Float, env: Env) {
         when (mood) {
+            Mood.SLEEP -> {
+                fill.typeface = Typeface.DEFAULT_BOLD
+                for (i in 0..1) {
+                    val p = (tt * 0.6f + i * 0.5f) % 1f
+                    fill.color = al(eye, fd * (1f - p))
+                    fill.textSize = 10f + 5f * (1 - i)
+                    c.drawText(if (i == 0) "Z" else "z", 30f + p * 14f + i * 6f, -30f - p * 18f, fill)
+                }
+            }
             Mood.MAP -> {
                 c.save()
-                c.translate(0f, (1f - pop.coerceIn(0f, 1f)) * 36f)
-                c.rotate(-4f + 1.5f * sin(t * 1.4f), 0f, 30f)
-                fill.color = 0xFFF3E5C3.toInt()
+                c.rotate(-4f, 0f, 30f)
+                fill.color = al(0xFFF3E5C3.toInt(), fd)
                 rect.set(-30f, 14f, 30f, 47f)
                 c.drawRoundRect(rect, 3f, 3f, fill)
-                line.color = 0xFF9C7A3C.toInt()
+                line.color = al(0xFF9C7A3C.toInt(), fd)
                 line.strokeWidth = 1.2f
                 c.drawRoundRect(rect, 3f, 3f, line)
                 c.drawLine(-10f, 14f, -10f, 47f, line)
                 c.drawLine(10f, 14f, 10f, 47f, line)
-                line.color = 0xFFD9534F.toInt()
+                line.color = al(0xFFD9534F.toInt(), fd)
                 line.strokeWidth = 1.6f
                 path.reset()
                 path.moveTo(-22f, 40f); path.lineTo(-6f, 30f); path.lineTo(4f, 38f); path.lineTo(20f, 22f)
                 c.drawPath(path, line)
-                val pulse = 1f + 0.25f * sin(t * 5f)
-                fill.color = 0xFFD9534F.toInt()
-                c.drawCircle(20f, 22f, 3f * pulse, fill)
-                fill.color = Color.WHITE
+                fill.color = al(0xFFD9534F.toInt(), fd)
+                c.drawCircle(20f, 22f, 3f, fill)
+                fill.color = al(Color.WHITE, fd)
                 c.drawCircle(20f, 22f, 1.1f, fill)
                 c.restore()
-                val q = (0.5f + 0.5f * sin(t * 3.5f))
-                fill.color = al(eye, 0.4f + 0.6f * q)
-                fill.textSize = 16f * pop.coerceIn(0f, 1.2f)
-                c.drawText("?", 38f, -30f - 2f * q, fill)
+                if (!Nav.active && sin(tt * 4f) > 0f) {
+                    fill.color = al(eye, fd)
+                    fill.typeface = Typeface.DEFAULT_BOLD
+                    fill.textSize = 16f
+                    c.drawText("?", 36f, -34f, fill)
+                }
+            }
+            Mood.MUSIC -> {
+                for (i in 0..1) {
+                    val p = (tt * 0.7f + i * 0.5f) % 1f
+                    note(c, 45f - i * 89f, -22f - p * 24f, al(eye, fd * (1f - p)))
+                }
+            }
+            Mood.DANCE -> {
+                for (i in 0..1) {
+                    val p = (tt * 0.8f + i * 0.5f) % 1f
+                    note(c, 46f - i * 92f, -20f - p * 26f, al(eye, fd * (1f - p)))
+                }
+                for (i in 0..7) {
+                    val x = -46f + (i * 13f) % 92f
+                    val y = ((tt * 28f + i * 19f) % 110f) - 55f
+                    hsv[0] = (i * 45f + tt * 60f) % 360f; hsv[1] = 0.8f; hsv[2] = 1f
+                    fill.color = al(Color.HSVToColor(hsv), fd)
+                    c.save()
+                    c.translate(x, y)
+                    c.rotate(tt * 200f + i * 40f)
+                    rect.set(-1.5f, -2.5f, 1.5f, 2.5f)
+                    c.drawRect(rect, fill)
+                    c.restore()
+                }
+            }
+            Mood.HAPPY -> {
+                val col = al(0xFFFFE066.toInt(), fd)
+                for (i in 0..2) {
+                    val r = 2.5f + 2f * abs(sin(tt * 5f + i * 2f))
+                    val x = floatArrayOf(-43f, 43f, -41f)[i]
+                    val y = floatArrayOf(-36f, -38f, 22f)[i]
+                    spark(c, x, y, r, col)
+                }
+            }
+            Mood.ANGRY -> {
+                val kk = 1f + 0.3f * sin(tt * 14f)
+                line.color = al(0xFFFF3B30.toInt(), fd)
+                line.strokeWidth = 2.2f
+                for (i in 0..3) {
+                    val ang = (45.0 + 90.0 * i) * PI / 180.0
+                    val ca = cos(ang).toFloat()
+                    val sa = sin(ang).toFloat()
+                    c.drawLine(34f + ca * 3f * kk, -40f + sa * 3f * kk, 34f + ca * 8f * kk, -40f + sa * 8f * kk, line)
+                }
             }
             Mood.STARTLED -> {
-                fill.color = eye
-                fill.textSize = 22f * pop.coerceIn(0f, 1.3f)
-                c.drawText("!", 38f, -30f, fill)
+                fill.color = al(eye, fd)
+                fill.typeface = Typeface.DEFAULT_BOLD
+                fill.textSize = 20f
+                c.drawText("!", 36f, -32f, fill)
             }
-            Mood.DIZZY -> {
-                for (k in 0..2) {
-                    val a = t * 4f + k * 2.094f
-                    val x = 34f * cos(a)
-                    val y = -57f + 7f * sin(a)
-                    star(c, x, y, 4f, 0xFFFFE066.toInt(), 1f)
+            Mood.LOVE -> {
+                for (i in 0..3) {
+                    val p = (tt * 0.5f + i * 0.25f) % 1f
+                    val x = -38f + i * 25f + 4f * sin(tt * 3f + i)
+                    val y = -20f - p * 32f
+                    miniHeart(c, x, y, 3f + (i % 2), al(0xFFFF4D79.toInt(), fd * (1f - p)))
                 }
             }
-            Mood.BORED -> {
-                fill.color = al(eye, 0.8f)
-                for (k in 0..2) {
-                    val ph = (t * 1.6f - k * 0.4f)
-                    val a = (0.5f + 0.5f * sin(ph * 3f)).coerceIn(0.15f, 1f)
-                    fill.color = al(eye, a)
-                    c.drawCircle(26f + k * 7f, -38f - k * 3f, 2.1f, fill)
+            Mood.HOT -> {
+                for (i in 0..1) {
+                    val p = (tt * 0.9f + i * 0.5f) % 1f
+                    val x = -34f + i * 68f
+                    val y = -30f + p * 50f
+                    fill.color = al(0xFF7FD4FF.toInt(), fd * (1f - p * 0.6f))
+                    c.drawCircle(x, y, 3f, fill)
+                    path.reset()
+                    path.moveTo(x - 2.4f, y - 1.5f); path.lineTo(x, y - 7f); path.lineTo(x + 2.4f, y - 1.5f); path.close()
+                    c.drawPath(path, fill)
+                }
+                line.color = al(Color.WHITE, 0.45f * fd * abs(sin(tt * 3f)))
+                line.strokeWidth = 2f
+                for (i in 0..1) {
+                    val x = -14f + i * 28f
+                    path.reset()
+                    path.moveTo(x, -50f)
+                    path.quadTo(x + 4f, -54f, x, -57f)
+                    path.quadTo(x - 4f, -60f, x, -62f)
+                    c.drawPath(path, line)
                 }
             }
-            Mood.SULK -> {
-                fill.color = al(0xFFAAB4C0.toInt(), 0.9f)
-                for (k in 0..2) {
-                    val a = (0.4f + 0.6f * maxOf(0f, sin(t * 2.5f - k * 0.8f)))
-                    fill.color = al(0xFFAAB4C0.toInt(), a)
-                    c.drawCircle(-16f + k * 8f, -58f, 2.4f, fill)
+            Mood.THINK -> {
+                val n = (tt * 2f).toInt() % 4
+                for (i in 0..2) {
+                    fill.color = al(eye, fd * if (n > i) 1f else 0.2f)
+                    c.drawCircle(28f + i * 8f, -42f - i * 4f, 2.2f + i * 0.5f, fill)
                 }
             }
-            Mood.LONELY -> {
-                // тучка над головой и дождик
-                val cx = 26f
-                val cy = -57f + 1.5f * sin(t * 1.2f)
-                fill.color = 0xFF8794A6.toInt()
-                c.drawCircle(cx - 7f, cy, 5.5f, fill)
-                c.drawCircle(cx + 1f, cy - 3f, 7f, fill)
-                c.drawCircle(cx + 9f, cy, 5.5f, fill)
-                rect.set(cx - 12f, cy - 1f, cx + 14f, cy + 5.5f)
-                c.drawRoundRect(rect, 3f, 3f, fill)
-                line.color = 0xFF7DB7FF.toInt()
-                line.strokeWidth = 1.6f
-                for (k in 0..2) {
-                    val f = ((t * 1.8f + k * 0.33f) % 1f)
-                    val x = cx - 6f + k * 7f
-                    val y = cy + 8f + f * 9f
-                    line.color = al(0xFF7DB7FF.toInt(), 1f - f)
-                    c.drawLine(x, y, x - 1f, y + 3.5f, line)
-                }
-            }
-            Mood.HUNGRY -> {
-                // урчание в животе: волнистые «линии» по бокам
-                val a = maxOf(0f, sin(t * 3f))
-                line.color = al(eye, 0.7f * a)
-                line.strokeWidth = 1.8f
-                for (k in 0..1) {
-                    val y = 38f + k * 6f
-                    c.drawLine(-44f, y, -38f, y - 2f, line)
-                    c.drawLine(44f, y, 38f, y - 2f, line)
+            Mood.WALK -> {
+                line.color = al(Color.WHITE, 0.4f * fd)
+                line.strokeWidth = 2f
+                for (i in 0..2) {
+                    val p = (tt * 2.2f + i * 0.33f) % 1f
+                    val y = -14f + i * 18f
+                    val x = -60f + p * 8f
+                    c.drawLine(x, y, x + 7f, y, line)
+                    c.drawLine(-x, y, -x - 7f, y, line)
                 }
             }
             else -> {}
         }
-        fill.textAlign = Paint.Align.LEFT
     }
 
-    private fun drawEars(c: Canvas, body: Int) {
-        fill.color = body
-        for (side in intArrayOf(-1, 1)) {
+    private fun drawAccessory(c: Canvas, env: Env, eye: Int, tt: Float) {
+        if (env.winter) {
+            fill.color = 0xFFD32F2F.toInt()
             path.reset()
-            path.moveTo(side * 44f, -40f)
-            path.lineTo(side * 24f, -48f)
-            path.lineTo(side * 38f, -68f)
-            path.close()
-            fill.pathEffect = corner
-            c.drawPath(path, fill)
-            fill.color = 0xFFFFA5BD.toInt()
-            path.reset()
-            path.moveTo(side * 39f, -48f)
-            path.lineTo(side * 30f, -51f)
-            path.lineTo(side * 37f, -62f)
+            path.moveTo(-32f, -47f)
+            path.quadTo(-26f, -62f, 12f, -60f)
+            path.quadTo(28f, -58f, 30f, -52f)
+            path.lineTo(32f, -47f)
             path.close()
             c.drawPath(path, fill)
-            fill.pathEffect = null
-            fill.color = body
+            fill.color = Color.WHITE
+            c.drawCircle(30f, -52f, 4.5f, fill)
+            rect.set(-35f, -49f, 35f, -43f)
+            c.drawRoundRect(rect, 3f, 3f, fill)
+            return
         }
-    }
-
-    private fun drawAccessories(c: Canvas, pet: Pet, rt: PetRt, mood: Mood, env: Env, t: Float) {
-        // наушники, когда подключена гарнитура
-        if (env.headset) {
-            line.color = 0xFF2B2F36.toInt()
-            line.strokeWidth = 3.4f
-            path.reset()
-            path.moveTo(-53f, -4f)
-            path.cubicTo(-53f, -70f, 53f, -70f, 53f, -4f)
-            c.drawPath(path, line)
-            fill.color = 0xFF3A404A.toInt()
-            rect.set(-59f, -12f, -49f, 10f); c.drawRoundRect(rect, 4f, 4f, fill)
-            rect.set(49f, -12f, 59f, 10f); c.drawRoundRect(rect, 4f, 4f, fill)
-            fill.color = pet.eyeColor
-            rect.set(-57f, -6f, -51f, 4f); c.drawRoundRect(rect, 2f, 2f, fill)
-            rect.set(51f, -6f, 57f, 4f); c.drawRoundRect(rect, 2f, 2f, fill)
-        }
-        val king = has(pet.name, kingNames)
         when {
-            king -> {
+            env.level >= 3 -> {
                 fill.color = 0xFFFFC83D.toInt()
                 path.reset()
-                path.moveTo(-15f, -50f); path.lineTo(-15f, -64f); path.lineTo(-7.5f, -56f)
-                path.lineTo(0f, -67f); path.lineTo(7.5f, -56f); path.lineTo(15f, -64f); path.lineTo(15f, -50f)
+                path.moveTo(-24f, -47f); path.lineTo(-24f, -58f); path.lineTo(-12f, -51f)
+                path.lineTo(0f, -61f); path.lineTo(12f, -51f); path.lineTo(24f, -58f); path.lineTo(24f, -47f)
                 path.close()
                 c.drawPath(path, fill)
-                fill.color = 0xFFFF375F.toInt(); c.drawCircle(0f, -55f, 2.2f, fill)
-                fill.color = 0xFF0A84FF.toInt(); c.drawCircle(-9f, -53f, 1.6f, fill); c.drawCircle(9f, -53f, 1.6f, fill)
+                fill.color = 0xFFE53935.toInt()
+                c.drawCircle(0f, -53f, 2.4f, fill)
+                fill.color = 0xFF29B6F6.toInt()
+                c.drawCircle(-14f, -51f, 1.7f, fill)
+                c.drawCircle(14f, -51f, 1.7f, fill)
             }
-            Clock.santaSeason() -> {
-                fill.color = 0xFFE5322D.toInt()
+            env.level == 2 -> {
+                val cap = mix(eye, Color.BLACK, 0.35f)
+                fill.color = cap
                 path.reset()
-                path.moveTo(-17f, -50f); path.lineTo(17f, -50f)
-                path.quadTo(14f, -66f, 11f + 2f * sin(t * 2f), -68f)
-                path.quadTo(-8f, -64f, -17f, -50f)
+                path.moveTo(-32f, -47f)
+                path.quadTo(-32f, -60f, 0f, -60f)
+                path.quadTo(32f, -60f, 32f, -47f)
                 path.close()
                 c.drawPath(path, fill)
+                fill.color = mix(eye, Color.BLACK, 0.2f)
+                rect.set(8f, -51f, 46f, -46f)
+                c.drawRoundRect(rect, 2.5f, 2.5f, fill)
                 fill.color = Color.WHITE
-                rect.set(-19f, -54f, 19f, -47f); c.drawRoundRect(rect, 3.5f, 3.5f, fill)
-                c.drawCircle(11f + 2f * sin(t * 2f), -68f, 3.6f, fill)
+                c.drawCircle(0f, -60f, 2f, fill)
             }
-            mood == Mood.PARTY -> {
-                fill.color = 0xFFFF6BA8.toInt()
-                path.reset()
-                path.moveTo(-12f, -50f); path.lineTo(12f, -50f); path.lineTo(2f, -67f); path.close()
-                c.drawPath(path, fill)
-                fill.color = 0xFFFFE066.toInt()
-                path.reset()
-                path.moveTo(-6f, -57f); path.lineTo(6f, -54f); path.lineTo(5f, -50f); path.lineTo(-8f, -50f)
-                path.close()
-                c.drawPath(path, fill)
-                fill.color = 0xFFFFFFFF.toInt()
-                c.drawCircle(2f, -67f, 2.6f, fill)
+            env.level == 1 -> {
+                val sw = sin(tt * 2.2f) * 3f
+                line.color = 0xFF9AA5B1.toInt()
+                line.strokeWidth = 2f
+                c.drawLine(0f, -50f, sw, -57f, line)
+                fill.color = eye
+                c.drawCircle(sw, -58.5f, 2.6f, fill)
             }
         }
     }
 
-    private fun drawStatus(c: Canvas, env: Env, t: Float) {
-        if (env.charging && env.battery >= 100) {
-            fill.color = 0xFF30D158.toInt()
-            c.drawCircle(38f, 39f, 7.5f, fill)
-            line.color = Color.WHITE
-            line.strokeWidth = 2.2f
+    private fun note(c: Canvas, x: Float, y: Float, col: Int) {
+        fill.color = col
+        rect.set(x - 3f, y - 2.2f, x + 3f, y + 2.2f)
+        c.drawOval(rect, fill)
+        line.color = col
+        line.strokeWidth = 1.6f
+        c.drawLine(x + 2.6f, y, x + 2.6f, y - 11f, line)
+        c.drawLine(x + 2.6f, y - 11f, x + 8f, y - 8f, line)
+    }
+
+    private fun spark(c: Canvas, x: Float, y: Float, r: Float, col: Int) {
+        line.color = col
+        line.strokeWidth = 1.6f
+        c.drawLine(x - r, y, x + r, y, line)
+        c.drawLine(x, y - r, x, y + r, line)
+    }
+
+    private fun miniHeart(c: Canvas, x: Float, y: Float, r: Float, col: Int) {
+        fill.color = col
+        c.drawCircle(x - r * 0.9f, y - r * 0.4f, r, fill)
+        c.drawCircle(x + r * 0.9f, y - r * 0.4f, r, fill)
+        path.reset()
+        path.moveTo(x - r * 1.78f, y - r * 0.1f)
+        path.lineTo(x + r * 1.78f, y - r * 0.1f)
+        path.lineTo(x, y + r * 2.1f)
+        path.close()
+        c.drawPath(path, fill)
+    }
+
+    private fun drawStatus(c: Canvas, env: Env, tt: Float) {
+        if (env.charging) {
+            val x = 38f
+            val y = 39f
             path.reset()
-            path.moveTo(34.5f, 39.5f); path.lineTo(37.3f, 42.3f); path.lineTo(42.2f, 36.3f)
-            c.drawPath(path, line)
-        } else if (env.charging) {
-            val k = 1f + 0.12f * sin(t * 6f)
-            c.save()
-            c.translate(38f, 39f)
-            c.scale(k, k)
-            path.reset()
-            path.moveTo(2f, -7f); path.lineTo(-4f, 1.5f); path.lineTo(0f, 1.5f)
-            path.lineTo(-2f, 8f); path.lineTo(4f, -1.5f); path.lineTo(0f, -1.5f)
+            path.moveTo(x + 2f, y - 7f)
+            path.lineTo(x - 4f, y + 1.5f)
+            path.lineTo(x, y + 1.5f)
+            path.lineTo(x - 2f, y + 8f)
+            path.lineTo(x + 4f, y - 1.5f)
+            path.lineTo(x, y - 1.5f)
             path.close()
-            fill.color = 0xFFFFD60A.toInt()
+            fill.color = al(0xFFFFD60A.toInt(), 0.75f + 0.25f * sin(tt * 4f))
             c.drawPath(path, fill)
-            c.restore()
         } else if (env.battery <= 15) {
-            val blink = 0.55f + 0.45f * sin(t * 5f)
-            val red = al(0xFFFF453A.toInt(), blink)
+            val red = al(0xFFFF453A.toInt(), 0.5f + 0.5f * abs(sin(tt * 2.5f)))
             line.color = red
             line.strokeWidth = 1.6f
             rect.set(28f, 34f, 43f, 44f)
@@ -475,91 +589,6 @@ object Renderer {
             rect.set(30f, 36f, 33.5f, 42f)
             c.drawRect(rect, fill)
         }
-    }
-
-    // ───────────────────────── частицы ─────────────────────────
-
-    private fun star(c: Canvas, x: Float, y: Float, r: Float, col: Int, a: Float) {
-        fill.color = al(col, a)
-        path.reset()
-        path.moveTo(x, y - r); path.lineTo(x + r * 0.32f, y - r * 0.32f)
-        path.lineTo(x + r, y); path.lineTo(x + r * 0.32f, y + r * 0.32f)
-        path.lineTo(x, y + r); path.lineTo(x - r * 0.32f, y + r * 0.32f)
-        path.lineTo(x - r, y); path.lineTo(x - r * 0.32f, y - r * 0.32f)
-        path.close()
-        c.drawPath(path, fill)
-    }
-
-    private fun note(c: Canvas, x: Float, y: Float, col: Int, a: Float) {
-        fill.color = al(col, a)
-        rect.set(x - 3f, y - 2.2f, x + 3f, y + 2.2f)
-        c.drawOval(rect, fill)
-        line.color = al(col, a)
-        line.strokeWidth = 1.6f
-        c.drawLine(x + 2.6f, y, x + 2.6f, y - 11f, line)
-        c.drawLine(x + 2.6f, y - 11f, x + 8f, y - 8f, line)
-    }
-
-    private fun drawParticles(c: Canvas, rt: PetRt, eye: Int) {
-        fill.typeface = Typeface.DEFAULT_BOLD
-        fill.textAlign = Paint.Align.CENTER
-        for (p in rt.parts) {
-            val frac = (p.life / p.maxLife).coerceIn(0f, 1f)
-            val a = minOf(1f, frac * 2.5f)
-            val col = if (p.color == 0) eye else p.color
-            when (p.type) {
-                Brain.P_HEART -> {
-                    heartPath(p.x, p.y, p.size * (0.7f + 0.3f * (1f - frac)))
-                    fill.color = al(col, a)
-                    c.drawPath(path, fill)
-                }
-                Brain.P_NOTE -> note(c, p.x, p.y, col, a)
-                Brain.P_SPARK -> {
-                    val r = p.size * (0.5f + 0.5f * frac)
-                    line.color = al(col, a)
-                    line.strokeWidth = 1.6f
-                    c.drawLine(p.x - r, p.y, p.x + r, p.y, line)
-                    c.drawLine(p.x, p.y - r, p.x, p.y + r, line)
-                }
-                Brain.P_STAR -> star(c, p.x, p.y, p.size * (0.5f + 0.5f * frac), col, a)
-                Brain.P_Z -> {
-                    fill.color = al(col, a)
-                    fill.textSize = p.size * (0.7f + 0.6f * (1f - frac))
-                    c.drawText("Z", p.x, p.y, fill)
-                }
-                Brain.P_DROP -> {
-                    fill.color = al(col, a)
-                    rect.set(p.x - p.size * 0.6f, p.y - p.size, p.x + p.size * 0.6f, p.y + p.size * 0.7f)
-                    c.drawOval(rect, fill)
-                }
-                Brain.P_CONF -> {
-                    c.save()
-                    c.translate(p.x, p.y)
-                    c.rotate(p.life * 420f)
-                    fill.color = al(col, a)
-                    rect.set(-p.size, -p.size * 0.5f, p.size, p.size * 0.5f)
-                    c.drawRect(rect, fill)
-                    c.restore()
-                }
-                Brain.P_PUFF -> {
-                    fill.color = al(col, frac * 0.8f)
-                    c.drawCircle(p.x, p.y, p.size * (1f + (1f - frac) * 1.1f), fill)
-                }
-                Brain.P_BUB -> {
-                    line.color = al(col, a)
-                    line.strokeWidth = 1.2f
-                    c.drawCircle(p.x, p.y, p.size * (0.7f + 0.5f * (1f - frac)), line)
-                }
-            }
-        }
-        fill.textAlign = Paint.Align.LEFT
-    }
-
-    // ───────────────────────── самолётик ─────────────────────────
-
-    fun trailDot(c: Canvas, x: Float, y: Float, r: Float, a: Float) {
-        fill.color = al(0xFFFFFFFF.toInt(), a)
-        c.drawCircle(x, y, maxOf(1f, r), fill)
     }
 
     /** Бумажный самолётик в координатах виджета. */
