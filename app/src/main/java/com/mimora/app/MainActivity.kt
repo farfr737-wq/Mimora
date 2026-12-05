@@ -2,7 +2,7 @@ package com.mimora.app
 
 import android.Manifest
 import android.app.Activity
-import android.content.ColorStateList
+import android.content.res.ColorStateList
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
