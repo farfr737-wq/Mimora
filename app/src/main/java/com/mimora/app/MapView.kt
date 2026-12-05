@@ -22,7 +22,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
@@ -150,20 +152,129 @@ class MapView(ctx: Context) : View(ctx) {
         invalidate()
     }
 
+    // ---------- камера: слежение и плавные перелёты ----------
+
+    /** Камера следует за мной. Любой сдвиг карты пальцем ставит слежение на паузу. */
+    var following = false
+        private set
+    var onFollowChange: ((Boolean) -> Unit)? = null
+
+    /** Во время маршрута слежение само возвращается через 15 с без касаний. */
+    var autoResume = false
+
+    /** Пока открыта карточка выбранного места, автовозврат не мешает смотреть карту. */
+    var resumeBlocked = false
+
+    private var lastTouch = 0L
+    private var meLat = Double.NaN
+    private var meLon = Double.NaN
+    private var flyCx = Double.NaN
+    private var flyCy = Double.NaN
+    private var zoomTgt = Double.NaN
+    private var lastFrame = 0L
+
+    private fun setFollow(v: Boolean) {
+        if (following != v) {
+            following = v
+            onFollowChange?.invoke(v)
+        }
+    }
+
+    fun startFollow(z: Double = 17.0) {
+        val l = Locator.last ?: return
+        if (meLat.isNaN()) {
+            meLat = l.latitude
+            meLon = l.longitude
+        }
+        flyCx = Double.NaN
+        zoomTgt = if (zoom < 15.8 || zoom > 18.6) z else Double.NaN
+        setFollow(true)
+        invalidate()
+    }
+
+    fun stopFollow() = setFollow(false)
+
+    fun flyTo(lat: Double, lon: Double, z: Double = zoom) {
+        setFollow(false)
+        flyCx = nx(lon)
+        flyCy = ny(lat)
+        zoomTgt = z.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        invalidate()
+    }
+
+    /** Возвращает true, если нужен следующий кадр анимации. */
+    private fun stepCamera(): Boolean {
+        val nowN = System.nanoTime()
+        val dt = if (lastFrame == 0L) 0.016 else ((nowN - lastFrame) / 1e9).coerceIn(0.0, 0.1)
+        lastFrame = nowN
+        var busy = false
+        val l = Locator.last
+        if (l != null) {
+            if (meLat.isNaN()) {
+                meLat = l.latitude
+                meLon = l.longitude
+            } else {
+                val k = 1.0 - exp(-dt * 3.5)
+                meLat += (l.latitude - meLat) * k
+                meLon += (l.longitude - meLon) * k
+                if (abs(l.latitude - meLat) * 111000.0 > 0.4 || abs(l.longitude - meLon) * 70000.0 > 0.4) busy = true
+            }
+            if (!following && autoResume && !resumeBlocked && lastTouch > 0L &&
+                System.currentTimeMillis() - lastTouch > 15_000L
+            ) startFollow()
+        }
+        if (!zoomTgt.isNaN()) {
+            zoom += (zoomTgt - zoom) * (1.0 - exp(-dt * 6.0))
+            if (abs(zoomTgt - zoom) < 0.01) {
+                zoom = zoomTgt
+                zoomTgt = Double.NaN
+            } else {
+                busy = true
+            }
+        }
+        if (following && !meLat.isNaN()) {
+            val wpNow = worldPx()
+            val off = if (Nav.active) height * 0.14 / wpNow else 0.0
+            val kc = 1.0 - exp(-dt * 5.0)
+            cx += (nx(meLon) - cx) * kc
+            cy += (ny(meLat) - off - cy) * kc
+            busy = true
+        } else if (!flyCx.isNaN()) {
+            val kc = 1.0 - exp(-dt * 6.0)
+            cx += (flyCx - cx) * kc
+            cy += (flyCy - cy) * kc
+            if (abs(flyCx - cx) * worldPx() < 0.6 && abs(flyCy - cy) * worldPx() < 0.6) {
+                cx = flyCx
+                cy = flyCy
+                flyCx = Double.NaN
+                flyCy = Double.NaN
+            } else {
+                busy = true
+            }
+        }
+        return busy
+    }
+
     fun fitRoute(r: Route) {
         var minLa = 90.0; var maxLa = -90.0; var minLo = 180.0; var maxLo = -180.0
         for (p in r.pts) {
             minLa = min(minLa, p[0]); maxLa = max(maxLa, p[0])
             minLo = min(minLo, p[1]); maxLo = max(maxLo, p[1])
         }
-        cx = (nx(minLo) + nx(maxLo)) / 2
-        cy = (ny(minLa) + ny(maxLa)) / 2
+        val tcx = (nx(minLo) + nx(maxLo)) / 2
+        val tcy = (ny(minLa) + ny(maxLa)) / 2
+        setFollow(false)
         if (width > 0 && height > 0) {
             val dx = max(1e-7, nx(maxLo) - nx(minLo))
             val dy = max(1e-7, ny(minLa) - ny(maxLa))
             val zx = ln(width * 0.8 / (dx * 256.0)) / ln(2.0)
             val zy = ln(height * 0.45 / (dy * 256.0)) / ln(2.0)
-            zoom = min(zx, zy).coerceIn(MIN_ZOOM, 18.0)
+            zoomTgt = min(zx, zy).coerceIn(MIN_ZOOM, 18.0)
+            flyCx = tcx
+            flyCy = tcy
+        } else {
+            cx = tcx
+            cy = tcy
         }
         invalidate()
     }
@@ -214,6 +325,7 @@ class MapView(ctx: Context) : View(ctx) {
     }
 
     override fun onDraw(c: Canvas) {
+        val busy = stepCamera()
         val w = width.toFloat()
         val h = height.toFloat()
         wp = worldPx()
@@ -254,6 +366,7 @@ class MapView(ctx: Context) : View(ctx) {
         drawPlaces(c, w, h)
         drawSelection(c)
         drawMe(c)
+        if (busy) postInvalidateOnAnimation()
     }
 
     private fun drawFog(c: Canvas, w: Float, h: Float, rightN: Double, botN: Double) {
@@ -302,15 +415,15 @@ class MapView(ctx: Context) : View(ctx) {
         if (zoom < 14.5 || starCells.isEmpty()) return
         val ls = Fog.lonStep()
         if (ls <= 0.0) return
-        text.textSize = 16f * d
-        text.color = Color.WHITE
         for (k in starCells) {
             val ci = (k shr 32).toInt()
             val cj = k.toInt()
             val x = px((cj + 0.5) * ls)
             val y = py((ci + 0.5) * Fog.LAT_STEP)
             if (x < -20f || y < -20f || x > w + 20f || y > h + 20f) continue
-            c.drawText("⭐", x, y + 6f * d, text)
+            fill.color = 0x33FFD60A
+            c.drawCircle(x, y, 13f * d, fill)
+            Icons.draw(c, Ic.STAR, x, y, 17f * d, 0xFFFFC107.toInt())
         }
     }
 
@@ -333,12 +446,24 @@ class MapView(ctx: Context) : View(ctx) {
         for (s in r.man) {
             c.drawCircle(px(s.lon), py(s.lat), 3.5f * d, fill)
         }
-        text.textSize = 20f * d
-        text.color = Color.WHITE
-        c.drawText("🏁", px(r.dest.lon), py(r.dest.lat) - 4f * d, text)
+        val fx = px(r.dest.lon)
+        val fy = py(r.dest.lat)
+        path.reset()
+        path.moveTo(fx - 6f * d, fy - 12f * d)
+        path.lineTo(fx, fy)
+        path.lineTo(fx + 6f * d, fy - 12f * d)
+        path.close()
+        fill.color = 0xFF22B8E8.toInt()
+        c.drawPath(path, fill)
+        c.drawCircle(fx, fy - 20f * d, 15f * d, fill)
+        stroke.style = Paint.Style.STROKE
+        stroke.color = Color.WHITE
+        stroke.strokeWidth = 2.5f * d
+        c.drawCircle(fx, fy - 20f * d, 15f * d, stroke)
+        Icons.draw(c, Ic.FLAG, fx, fy - 20f * d, 17f * d, Color.WHITE)
     }
 
-    private fun pin(c: Canvas, x: Float, y: Float, emoji: String, label: String?, selected: Boolean) {
+    private fun pin(c: Canvas, x: Float, y: Float, ic: Ic?, label: String?, selected: Boolean) {
         fill.color = if (selected) 0xFFFFD60A.toInt() else 0xFF1F6FEB.toInt()
         path.reset()
         path.moveTo(x - 7f * d, y - 14f * d)
@@ -349,9 +474,12 @@ class MapView(ctx: Context) : View(ctx) {
         c.drawCircle(x, y - 22f * d, 16f * d, fill)
         fill.color = 0xFF10151C.toInt()
         c.drawCircle(x, y - 22f * d, 13f * d, fill)
-        text.color = Color.WHITE
-        text.textSize = 17f * d
-        c.drawText(emoji, x, y - 16f * d, text)
+        if (ic != null) {
+            Icons.draw(c, ic, x, y - 22f * d, 18f * d, if (selected) 0xFFFFD60A.toInt() else Color.WHITE)
+        } else {
+            fill.color = 0xFFFFD60A.toInt()
+            c.drawCircle(x, y - 22f * d, 5f * d, fill)
+        }
         if (label != null && zoom >= 15.0) {
             text.textSize = 12f * d
             stroke.style = Paint.Style.STROKE
@@ -373,19 +501,19 @@ class MapView(ctx: Context) : View(ctx) {
             val x = px(p.lon)
             val y = py(p.lat)
             if (x < -40f || y < -60f || x > w + 40f || y > h + 40f) continue
-            pin(c, x, y, p.type.emoji, p.title(), selPlace?.id == p.id)
+            pin(c, x, y, p.type.ic, p.title(), selPlace?.id == p.id)
         }
     }
 
     private fun drawSelection(c: Canvas) {
         if (selLat.isNaN() || selPlace != null) return
-        pin(c, px(selLon), py(selLat), "📍", null, true)
+        pin(c, px(selLon), py(selLat), null, null, true)
     }
 
     private fun drawMe(c: Canvas) {
         val l = Locator.last ?: return
-        val x = px(l.longitude)
-        val y = py(l.latitude)
+        val x = px(if (meLon.isNaN()) l.longitude else meLon)
+        val y = py(if (meLat.isNaN()) l.latitude else meLat)
         val mpp = 40075016.686 * kotlin.math.cos(Math.toRadians(l.latitude)) / wp
         val ar = (l.accuracy / mpp).toFloat().coerceIn(6f * d, 120f * d)
         fill.color = 0x331F6FEB
@@ -413,6 +541,8 @@ class MapView(ctx: Context) : View(ctx) {
 
     private val scaleDet = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
+            zoomTgt = Double.NaN
+            lastTouch = System.currentTimeMillis()
             zoom = (zoom + ln(detector.scaleFactor.toDouble()) / ln(2.0)).coerceIn(MIN_ZOOM, MAX_ZOOM)
             invalidate()
             return true
@@ -420,10 +550,17 @@ class MapView(ctx: Context) : View(ctx) {
     })
 
     private val gest = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onDown(e: MotionEvent): Boolean = true
+        override fun onDown(e: MotionEvent): Boolean {
+            lastTouch = System.currentTimeMillis()
+            flyCx = Double.NaN
+            return true
+        }
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
             if (scaleDet.isInProgress) return true
+            setFollow(false)
+            flyCx = Double.NaN
+            zoomTgt = Double.NaN
             val s = worldPx()
             cx += dx / s
             cy = (cy + dy / s).coerceIn(0.001, 0.999)
@@ -441,7 +578,7 @@ class MapView(ctx: Context) : View(ctx) {
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
-            zoom = (zoom + 1.0).coerceIn(MIN_ZOOM, MAX_ZOOM)
+            zoomTgt = (zoom + 1.0).coerceIn(MIN_ZOOM, MAX_ZOOM)
             invalidate()
             return true
         }

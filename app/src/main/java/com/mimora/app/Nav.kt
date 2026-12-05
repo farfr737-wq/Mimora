@@ -67,6 +67,27 @@ object Nav {
     private var lastCatSay = 0L
     private var rerouting = false
 
+    /** Крупная подсказка для баннера на карте. */
+    @Volatile var bannerIc: Ic = Ic.ARR_UP
+    @Volatile var bannerTitle: String = ""
+    @Volatile var bannerSub: String = ""
+
+    private fun setBanner(ic: Ic, title: String, sub: String) {
+        bannerIc = ic
+        bannerTitle = title
+        bannerSub = sub
+    }
+
+    private fun icOf(s: Step): Ic = when {
+        s.type.contains("roundabout") || s.type.contains("rotary") -> Ic.ARR_UP
+        s.mod == "uturn" -> Ic.UTURN
+        s.mod.contains("left") -> Ic.TURN_L
+        s.mod.contains("right") -> Ic.TURN_R
+        else -> Ic.ARR_UP
+    }
+
+    private fun cap(t: String) = if (t.isEmpty()) t else t.substring(0, 1).uppercase() + t.substring(1)
+
     fun notifyChange() {
         for (l in listeners) main.post { l() }
     }
@@ -152,6 +173,7 @@ object Nav {
         lastStraightSay = System.currentTimeMillis()
         remainingM = r.lengthM
         Engine.env.pendingPlaceId = null
+        setBanner(Ic.ARR_UP, "Идём ${r.dest.goPhrase()}", "Осталось ${Geo.fmtDist(r.lengthM)}")
         if (announce != null) Engine.say(announce, 7000, 2)
         notifyChange()
     }
@@ -261,6 +283,15 @@ object Nav {
             }
         }
 
+        if (cursor < r.man.size) {
+            val st = r.man[cursor]
+            val dm = max(0.0, r.cum[st.idx] - s.along)
+            val nm = if (st.name.isNotBlank()) " · ${st.name}" else ""
+            setBanner(icOf(st), cap(phrase(st)), "через ${Geo.fmtDist(dm)}$nm")
+        } else {
+            setBanner(Ic.ARR_UP, "Идём прямо", "до цели ${Geo.fmtDist(remainingM)}")
+        }
+
         if (remainingM < 140.0 && !closeSaid) {
             closeSaid = true
             Engine.say("Уже близко!", 4500, 2)
@@ -286,6 +317,7 @@ object Nav {
         val brg = Geo.bearing(loc.latitude, loc.longitude, r.dest.lat, r.dest.lon)
         val hd = Locator.heading
         if (hd.isNaN()) {
+            setBanner(Ic.COMPASS, "Цель на ${Geo.compass(brg)}", "до цели ${Geo.fmtDist(toDest)}")
             if (now - lastCatSay > 20_000L) {
                 lastCatSay = now
                 Engine.say("Нам на ${Geo.compass(brg)}, ${Geo.fmtDist(toDest)}", 5000, 1)
@@ -298,6 +330,12 @@ object Nav {
             abs(rel) > 150.0 -> 3
             rel > 0 -> 1
             else -> 2
+        }
+        when (cat) {
+            0 -> setBanner(Ic.ARR_UP, "Прямо", "до цели ${Geo.fmtDist(toDest)}")
+            1 -> setBanner(Ic.TURN_R, "Направо", "до цели ${Geo.fmtDist(toDest)}")
+            2 -> setBanner(Ic.TURN_L, "Налево", "до цели ${Geo.fmtDist(toDest)}")
+            else -> setBanner(Ic.UTURN, "Разворот", "до цели ${Geo.fmtDist(toDest)}")
         }
         if (cat == lastCat) catCount++ else {
             lastCat = cat

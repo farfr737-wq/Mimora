@@ -3,6 +3,9 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+def appVersionCode = Integer.parseInt((project.findProperty("versionCode") ?: "1").toString())
+def appVersionName = (project.findProperty("versionName") ?: "1.0").toString()
+
 android {
     namespace 'com.mimora.app'
     compileSdk 34
@@ -11,13 +14,27 @@ android {
         applicationId "com.mimora.app"
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode appVersionCode
+        versionName appVersionName
+    }
+
+    // Один и тот же ключ для всех сборок: тогда APK ставится ПОВЕРХ старого, данные (Mimora, места, карта) сохраняются.
+    signingConfigs {
+        mimora {
+            storeFile file("mimora.keystore")
+            storePassword "mimora123"
+            keyAlias "mimora"
+            keyPassword "mimora123"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig signingConfigs.mimora
+        }
         release {
             minifyEnabled false
+            signingConfig signingConfigs.mimora
         }
     }
     compileOptions {

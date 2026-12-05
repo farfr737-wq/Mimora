@@ -5,15 +5,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-enum class PType(val label: String, val emoji: String, val go: String) {
-    HOME("Дом", "🏠", "домой"),
-    SCHOOL("Школа", "🏫", "в школу"),
-    WORK("Работа", "💼", "на работу"),
-    SHOP("Магазин", "🛒", "в магазин"),
-    MALL("ТЦ", "🏬", "в ТЦ"),
-    PARK("Парк", "🌳", "в парк"),
-    FRIEND("Друг", "👋", "к другу"),
-    OTHER("Место", "📍", "туда")
+enum class PType(val label: String, val ic: Ic, val go: String) {
+    HOME("Дом", Ic.HOME, "домой"),
+    SCHOOL("Школа", Ic.SCHOOL, "в школу"),
+    WORK("Работа", Ic.WORK, "на работу"),
+    SHOP("Магазин", Ic.CART, "в магазин"),
+    MALL("ТЦ", Ic.MALL, "в ТЦ"),
+    PARK("Парк", Ic.TREE, "в парк"),
+    FRIEND("Друг", Ic.PERSON, "к другу"),
+    OTHER("Место", Ic.PIN, "туда")
 }
 
 class Place(
@@ -103,6 +103,11 @@ object Places {
         }
         out.addAll(stored(c))
         return out
+    }
+
+    @Synchronized
+    fun reset() {
+        cache = null
     }
 
     fun find(c: Context, id: String): Place? = all(c).firstOrNull { it.id == id }

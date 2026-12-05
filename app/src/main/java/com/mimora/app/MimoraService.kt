@@ -140,7 +140,7 @@ class MimoraService : Service(), SensorEventListener, LocationListener {
         try {
             tts = TextToSpeech(this) { st ->
                 if (st == TextToSpeech.SUCCESS) {
-                    tts?.language = Locale.forLanguageTag("ru-RU")
+                    Voices.apply(this, tts)
                     ttsReady = true
                 }
             }
@@ -158,6 +158,7 @@ class MimoraService : Service(), SensorEventListener, LocationListener {
         }
         if (ttsReady && Store.voice(this)) {
             try {
+                Voices.apply(this, tts)
                 tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "mimora")
             } catch (_: Exception) {
             }
@@ -332,7 +333,7 @@ class MimoraService : Service(), SensorEventListener, LocationListener {
             }
         }
         if (Fog.stars > starsBefore) {
-            Engine.say("Ура, нашёл звёздочку! ⭐ ${Fog.stars}", 6000L, 2)
+            Engine.say("Ура, нашёл звёздочку! Звёзд: ${Shop.balance(this)}", 6000L, 2)
             Engine.env.happyUntil = now + 3500L
             lastExploreSay = now
             return

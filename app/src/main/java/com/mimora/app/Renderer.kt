@@ -175,7 +175,7 @@ object Renderer {
         if (rt.squint > 0.02f) drawSunglasses(c, rt.squint)
         drawMouth(c, mood, eye, fd, tt)
         drawExtras(c, mood, eye, fd, tt, env)
-        drawAccessory(c, env, eye, tt)
+        drawAccessory(c, env, eye, tt, pet, body)
         drawStatus(c, env, tt)
 
         c.restore()
@@ -478,7 +478,146 @@ object Renderer {
         }
     }
 
-    private fun drawAccessory(c: Canvas, env: Env, eye: Int, tt: Float) {
+    private fun lum(col: Int): Float =
+        (Color.red(col) * 0.299f + Color.green(col) * 0.587f + Color.blue(col) * 0.114f) / 255f
+
+    /** Купленная одежда и аксессуары. Возвращает true, если надет головной убор. */
+    private fun drawWear(c: Canvas, pet: Pet, body: Int, eye: Int): Boolean {
+        if (pet.acc.isEmpty()) return false
+        val ink = if (lum(body) > 0.55f) 0xFF2B3440.toInt() else 0xFFE8EEF4.toInt()
+        var head = false
+        for (id in pet.acc) {
+            when (id) {
+                "hoodie" -> {
+                    fill.color = 0xFF5C6BC0.toInt()
+                    rect.set(-50f, 34f, 50f, 50f)
+                    c.drawRoundRect(rect, 13f, 13f, fill)
+                    rect.set(-50f, 34f, 50f, 42f)
+                    c.drawRect(rect, fill)
+                    fill.color = 0xFF3F4C9A.toInt()
+                    rect.set(-14f, 41f, 14f, 50f)
+                    c.drawRect(rect, fill)
+                    line.color = Color.WHITE
+                    line.strokeWidth = 1.8f
+                    c.drawLine(-7f, 34f, -7f, 42f, line)
+                    c.drawLine(7f, 34f, 7f, 42f, line)
+                }
+                "scarf" -> {
+                    fill.color = 0xFFE53935.toInt()
+                    rect.set(-50f, 34f, 50f, 43f)
+                    c.drawRect(rect, fill)
+                    rect.set(22f, 42f, 35f, 50f)
+                    c.drawRect(rect, fill)
+                    fill.color = Color.WHITE
+                    var x = -44f
+                    while (x < 46f) {
+                        rect.set(x, 34f, x + 4f, 43f)
+                        c.drawRect(rect, fill)
+                        x += 14f
+                    }
+                    rect.set(26f, 42f, 30f, 50f)
+                    c.drawRect(rect, fill)
+                }
+                "glasses" -> {
+                    line.color = ink
+                    line.strokeWidth = 2.6f
+                    c.drawCircle(-22f, -9.5f, 16f, line)
+                    c.drawCircle(22f, -9.5f, 16f, line)
+                    c.drawLine(-6f, -12f, 6f, -12f, line)
+                }
+                "web" -> {
+                    line.color = al(ink, 0.75f)
+                    line.strokeWidth = 1.2f
+                    val ang = floatArrayOf(0f, 0.39f, 0.785f, 1.18f, 1.571f)
+                    for (a in ang) c.drawLine(-50f, -50f, -50f + 40f * cos(a), -50f + 40f * sin(a), line)
+                    for (rad in floatArrayOf(12f, 22f, 32f)) {
+                        path.reset()
+                        for ((i, a) in ang.withIndex()) {
+                            val x = -50f + rad * cos(a)
+                            val y = -50f + rad * sin(a)
+                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        c.drawPath(path, line)
+                    }
+                }
+                "bow" -> {
+                    head = true
+                    fill.color = 0xFFFF4D8D.toInt()
+                    path.reset()
+                    path.moveTo(22f, -52f); path.lineTo(7f, -61f); path.lineTo(7f, -43f)
+                    path.moveTo(22f, -52f); path.lineTo(37f, -61f); path.lineTo(37f, -43f)
+                    c.drawPath(path, fill)
+                    fill.color = 0xFFC2185B.toInt()
+                    c.drawCircle(22f, -52f, 4.5f, fill)
+                }
+                "santa" -> {
+                    head = true
+                }
+                "tophat" -> {
+                    head = true
+                    fill.color = 0xFF1C1C22.toInt()
+                    rect.set(-19f, -68f, 19f, -49f)
+                    c.drawRoundRect(rect, 3f, 3f, fill)
+                    rect.set(-30f, -53f, 30f, -46f)
+                    c.drawRoundRect(rect, 3.5f, 3.5f, fill)
+                    fill.color = 0xFFD32F2F.toInt()
+                    rect.set(-19f, -58f, 19f, -53f)
+                    c.drawRect(rect, fill)
+                }
+                "witch" -> {
+                    head = true
+                    fill.color = 0xFF4A148C.toInt()
+                    path.reset()
+                    path.moveTo(-21f, -49f); path.lineTo(-2f, -74f); path.quadTo(4f, -74f, 10f, -66f)
+                    path.lineTo(21f, -49f); path.close()
+                    c.drawPath(path, fill)
+                    rect.set(-37f, -53f, 37f, -45f)
+                    c.drawOval(rect, fill)
+                    fill.color = 0xFFFFB300.toInt()
+                    rect.set(-19f, -58f, 19f, -52f)
+                    c.drawRect(rect, fill)
+                }
+                "phones" -> {
+                    head = true
+                    val col = 0xFF37474F.toInt()
+                    line.color = col
+                    line.strokeWidth = 4.5f
+                    path.reset()
+                    path.moveTo(-45f, -14f)
+                    path.cubicTo(-45f, -66f, 45f, -66f, 45f, -14f)
+                    c.drawPath(path, line)
+                    fill.color = col
+                    rect.set(-52f, -16f, -39f, 10f); c.drawRoundRect(rect, 5f, 5f, fill)
+                    rect.set(39f, -16f, 52f, 10f); c.drawRoundRect(rect, 5f, 5f, fill)
+                    fill.color = eye
+                    rect.set(-49f, -10f, -42f, 4f); c.drawRoundRect(rect, 3f, 3f, fill)
+                    rect.set(42f, -10f, 49f, 4f); c.drawRoundRect(rect, 3f, 3f, fill)
+                }
+            }
+        }
+        return head
+    }
+
+    private fun drawSantaHat(c: Canvas) {
+        fill.color = 0xFFD32F2F.toInt()
+        path.reset()
+        path.moveTo(-32f, -47f)
+        path.quadTo(-26f, -62f, 12f, -60f)
+        path.quadTo(28f, -58f, 30f, -52f)
+        path.lineTo(32f, -47f)
+        path.close()
+        c.drawPath(path, fill)
+        fill.color = Color.WHITE
+        c.drawCircle(30f, -52f, 4.5f, fill)
+        rect.set(-35f, -49f, 35f, -43f)
+        c.drawRoundRect(rect, 3f, 3f, fill)
+    }
+
+    private fun drawAccessory(c: Canvas, env: Env, eye: Int, tt: Float, pet: Pet, body: Int) {
+        if (drawWear(c, pet, body, eye)) {
+            if (pet.acc.contains("santa")) drawSantaHat(c)
+            return
+        }
         if (env.winter) {
             fill.color = 0xFFD32F2F.toInt()
             path.reset()

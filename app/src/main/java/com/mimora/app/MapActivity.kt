@@ -2,41 +2,44 @@ package com.mimora.app
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.pm.PackageManager
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ArrayAdapter
-import android.widget.Button
-import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.GridLayout
 import android.widget.LinearLayout
-import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 
 /**
  * Экран карты: туман войны, сохранённые места, маршрут «откуда → куда».
- * Пока он открыт, сервис включает точный GPS, а Mimora подсказывает повороты.
+ * Во время маршрута камера сама следует за тобой; потянул карту — слежение встаёт на паузу,
+ * можно спокойно смотреть другие места, а кнопка «ко мне» (или 15 секунд тишины) вернёт камеру.
  */
 class MapActivity : Activity() {
     private lateinit var map: MapView
     private lateinit var topText: TextView
     private lateinit var card: LinearLayout
-    private lateinit var voiceFab: TextView
+    private lateinit var banner: LinearLayout
+    private lateinit var bannerIcon: IconView
+    private lateinit var bannerTitle: TextView
+    private lateinit var bannerSub: TextView
+    private lateinit var followFab: FrameLayout
+    private lateinit var followIcon: IconView
+    private lateinit var voiceIcon: IconView
+    private lateinit var returnPill: LinearLayout
+    private lateinit var hint: LinearLayout
+    private lateinit var P: Pal
     private val handler = Handler(Looper.getMainLooper())
     private var fromPlace: Place? = null
     private var lastLocTime = 0L
     private var lastFogVer = -1
     private var centered = false
-
-    private val gray = 0xFFA9B6C3.toInt()
-    private val blue = 0xFF6EA8FF.toInt()
 
     private val poll = object : Runnable {
         override fun run() {
@@ -46,90 +49,130 @@ class MapActivity : Activity() {
     }
 
     private val navListener: () -> Unit = {
+        map.autoResume = Nav.active
         map.invalidate()
         renderCard()
     }
 
-    private fun round(color: Int, r: Int): GradientDrawable =
-        GradientDrawable().apply {
-            setColor(color)
-            cornerRadius = dp(r).toFloat()
-        }
+    private val plate get() = withAlpha(P.card, 0.95f)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        P = pal()
         Fog.load(this)
         Engine.syncWorld(this)
+        val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
         val root = FrameLayout(this)
         map = MapView(this)
-        root.addView(map, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(map, FrameLayout.LayoutParams(MATCH, MATCH))
 
-        // верхняя плашка: Mimora + реплика/статистика
+        // ---- верх: Mimora + баннер поворота ----
+        val topCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = round(0xE6141A22.toInt(), 16)
-            setPadding(dp(10), dp(8), dp(14), dp(8))
+            background = round(plate, 18)
+            elevation = dp(4).toFloat()
+            setPadding(dp(8), dp(6), dp(14), dp(6))
         }
-        top.addView(PetView(this, Store.pets(this)[0]), LinearLayout.LayoutParams(dp(52), dp(52)))
-        topText = tv("", 14f).apply { setPadding(dp(10), 0, 0, 0) }
-        top.addView(topText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(
-            top,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.TOP
-                setMargins(dp(12), dp(12), dp(12), 0)
-            }
-        )
+        top.addView(PetView(this, Store.pets(this)[0]), LinearLayout.LayoutParams(dp(48), dp(48)))
+        topText = uiLbl("", 14f, P.text).apply { setPadding(dp(8), 0, 0, 0) }
+        top.addView(topText, LinearLayout.LayoutParams(0, WRAP, 1f))
+        topCol.addView(top, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        // правая колонка кнопок
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun fab(label: String, onClick: () -> Unit): TextView {
-            val t = TextView(this).apply {
-                text = label
-                textSize = 22f
-                gravity = Gravity.CENTER
-                setTextColor(0xFFFFFFFF.toInt())
-                background = round(0xE61F6FEB.toInt(), 26)
-                setOnClickListener { onClick() }
-            }
-            col.addView(t, LinearLayout.LayoutParams(dp(52), dp(52)).apply { bottomMargin = dp(10) })
-            return t
+        banner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = round(P.accent, 18)
+            elevation = dp(6).toFloat()
+            setPadding(dp(14), dp(12), dp(16), dp(12))
+            visibility = View.GONE
         }
-        fab("◎") { centerOnMe() }
-        fab("＋") { addHere() }
-        fab("☰") { showPlaces() }
-        voiceFab = fab(if (Store.voice(this)) "🔊" else "🔇") {
+        bannerIcon = IconView(this, Ic.ARR_UP, Color.WHITE, 0.9f)
+        banner.addView(bannerIcon, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val bt = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+        bannerTitle = uiLbl("", 21f, Color.WHITE, true)
+        bannerSub = uiLbl("", 13f, 0xDDFFFFFF.toInt())
+        bt.addView(bannerTitle)
+        bt.addView(bannerSub)
+        banner.addView(bt, LinearLayout.LayoutParams(0, WRAP, 1f))
+        topCol.addView(banner, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
+
+        root.addView(topCol, FrameLayout.LayoutParams(MATCH, WRAP).apply {
+            gravity = Gravity.TOP
+            setMargins(dp(12), dp(12), dp(12), 0)
+        })
+
+        // ---- правая колонка кнопок ----
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun fab(ic: Ic, onClick: () -> Unit): FrameLayout {
+            val f = uiFab(ic, P.accent, plate, 50, onClick)
+            col.addView(f, LinearLayout.LayoutParams(dp(50), dp(50)).apply { bottomMargin = dp(10) })
+            return f
+        }
+        followFab = fab(Ic.TARGET) { followMe() }
+        followIcon = followFab.getChildAt(0) as IconView
+        fab(Ic.PLUS) { addHere() }
+        fab(Ic.LIST) { showPlaces() }
+        val vf = fab(if (Store.voice(this)) Ic.SOUND else Ic.MUTE) {
             val on = !Store.voice(this)
             Store.setVoice(this, on)
-            voiceFab.text = if (on) "🔊" else "🔇"
+            voiceIcon.set(if (on) Ic.SOUND else Ic.MUTE, P.accent)
             Toast.makeText(this, if (on) "Голосовые подсказки включены" else "Голос выключен", Toast.LENGTH_SHORT).show()
         }
-        root.addView(
-            col,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                rightMargin = dp(12)
-            }
-        )
+        voiceIcon = vf.getChildAt(0) as IconView
+        root.addView(col, FrameLayout.LayoutParams(WRAP, WRAP).apply {
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            rightMargin = dp(12)
+        })
 
-        // нижняя карточка
-        card = LinearLayout(this).apply {
+        // ---- низ: «вернуться ко мне» и карточка ----
+        val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        returnPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = round(P.accent, 22)
+            elevation = dp(6).toFloat()
+            setPadding(dp(14), dp(10), dp(18), dp(10))
+            visibility = View.GONE
+            setOnClickListener { followMe() }
+        }
+        returnPill.addView(IconView(this, Ic.TARGET, Color.WHITE, 1f), LinearLayout.LayoutParams(dp(20), dp(20)))
+        returnPill.addView(uiLbl("К моему положению", 14f, Color.WHITE, true).apply { setPadding(dp(8), 0, 0, 0) })
+        bottom.addView(returnPill, LinearLayout.LayoutParams(WRAP, WRAP).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(10)
+        })
+
+        hint = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = round(0xF2141A22.toInt(), 18)
+            background = round(plate, 18)
+            elevation = dp(6).toFloat()
             setPadding(dp(16), dp(12), dp(16), dp(12))
             visibility = View.GONE
         }
-        root.addView(
-            card,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.BOTTOM
-                setMargins(dp(12), 0, dp(12), dp(16))
-            }
-        )
+        bottom.addView(hint, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(10) })
+
+        card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = round(plate, 20)
+            elevation = dp(6).toFloat()
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            visibility = View.GONE
+        }
+        bottom.addView(card, LinearLayout.LayoutParams(MATCH, WRAP))
+        root.addView(bottom, FrameLayout.LayoutParams(MATCH, WRAP).apply {
+            gravity = Gravity.BOTTOM
+            setMargins(dp(12), 0, dp(12), dp(16))
+        })
         setContentView(root)
 
+        map.onFollowChange = { f -> paintFollow(f) }
         map.onPick = { _, _, _ -> renderCard() }
         map.onLongPick = { lat, lon, p ->
             renderCard()
@@ -142,6 +185,41 @@ class MapActivity : Activity() {
             )
         }
         initialCenter()
+        showFirstHint()
+    }
+
+    private fun showFirstHint() {
+        val sp = getSharedPreferences("mimora", MODE_PRIVATE)
+        if (sp.getBoolean("map_hint", false)) return
+        hint.removeAllViews()
+        hint.addView(uiLbl("Как устроена карта", 16f, P.text, true))
+        hint.addView(
+            uiLbl(
+                "Тёмное — туман: ты там ещё не был. Гуляй, и карта откроется. " +
+                    "Долгий тап по открытому месту — сохранить школу, магазин или дом друга. " +
+                    "Нажми «Маршрут» — камера сама поедет за тобой, а карту можно свободно листать.",
+                13f, P.muted
+            )
+        )
+        hint.addView(uiFill("Понятно") {
+            sp.edit().putBoolean("map_hint", true).apply()
+            hint.visibility = View.GONE
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        hint.visibility = View.VISIBLE
+    }
+
+    private fun paintFollow(f: Boolean) {
+        followFab.background = round(if (f) P.accent else plate, 25)
+        followIcon.set(Ic.TARGET, if (f) Color.WHITE else P.accent)
+        returnPill.visibility = if (!f && Nav.active && Locator.last != null) View.VISIBLE else View.GONE
+    }
+
+    private fun followMe() {
+        if (Locator.last == null) {
+            Toast.makeText(this, "Жду GPS…", Toast.LENGTH_SHORT).show()
+            return
+        }
+        map.startFollow(17.0)
     }
 
     private fun initialCenter() {
@@ -165,6 +243,7 @@ class MapActivity : Activity() {
         Nav.listeners.add(navListener)
         MimoraService.start(this)
         Nav.notifyChange()
+        map.autoResume = Nav.active
         handler.post(poll)
         renderCard()
     }
@@ -210,22 +289,51 @@ class MapActivity : Activity() {
             "Жду GPS… выйди на улицу или включи геолокацию"
         } else {
             val area = "%.1f".format(Fog.areaKm2()).replace('.', ',')
-            "Открыто $area км² · ⭐ ${Fog.stars} · мест: ${Places.all(this).size}"
+            "Открыто $area км² · звёзд: ${Shop.balance(this)} · мест: ${Places.all(this).size}"
         }
-        if (Nav.active) renderCard()
+
+        if (Nav.active) {
+            banner.visibility = View.VISIBLE
+            bannerIcon.set(Nav.bannerIc, Color.WHITE)
+            bannerTitle.text = Nav.bannerTitle
+            bannerSub.text = Nav.bannerSub
+            returnPill.visibility = if (!map.following && Locator.last != null) View.VISIBLE else View.GONE
+            renderCard()
+        } else {
+            banner.visibility = View.GONE
+            returnPill.visibility = View.GONE
+        }
     }
 
     // ---------- карточка снизу ----------
 
-    private fun row(vararg bs: Button): LinearLayout {
-        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (b in bs) r.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    private fun row(vararg bs: View): LinearLayout {
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        for ((i, b) in bs.withIndex()) {
+            r.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (i > 0) leftMargin = dp(8)
+            })
+        }
+        return r
+    }
+
+    private fun titleRow(ic: Ic, text: String, tint: Int = P.accent): LinearLayout {
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        r.addView(iconTile(ic, tint, 34))
+        r.addView(uiLbl(text, 17f, P.text, true).apply { setPadding(dp(10), 0, 0, 0) })
         return r
     }
 
     private fun renderCard() {
         card.removeAllViews()
         val hasSel = !map.selLat.isNaN()
+        map.resumeBlocked = hasSel
         val route = Nav.route
         if (hasSel) {
             val lat = map.selLat
@@ -233,36 +341,39 @@ class MapActivity : Activity() {
             val sp = map.selPlace
             val open = sp != null || Fog.isRevealed(this, lat, lon)
             if (!open) {
-                card.addView(tv("🌫 Здесь ещё туман", 17f, true))
-                card.addView(tv("Прогуляйся рядом — область откроется. Маршруты строятся только в открытые места.", 13f, false, gray))
-                card.addView(row(btn("Закрыть") { clearSel() }))
+                card.addView(titleRow(Ic.CLOUD, "Здесь ещё туман", P.muted))
+                card.addView(uiLbl("Прогуляйся рядом — область откроется. Маршруты строятся только в открытые места.", 13f, P.muted).apply {
+                    setPadding(0, dp(8), 0, 0)
+                })
+                card.addView(row(uiOutline("Закрыть", P.muted) { clearSel() }))
             } else {
-                card.addView(tv(if (sp != null) "${sp.type.emoji} ${sp.title()}" else "📍 Точка на карте", 17f, true))
+                card.addView(titleRow(sp?.type?.ic ?: Ic.PIN, sp?.title() ?: "Точка на карте"))
                 val l = Locator.last
                 val sub = StringBuilder()
                 if (l != null) sub.append("От тебя: ${Geo.fmtDist(Geo.dist(l.latitude, l.longitude, lat, lon))}")
                 if (sp != null) sub.append(" · визитов: ${sp.visits}")
-                card.addView(tv(sub.toString(), 13f, false, gray))
+                card.addView(uiLbl(sub.toString(), 13f, P.muted).apply { setPadding(0, dp(8), 0, 0) })
                 card.addView(
-                    tv("Откуда: ${fromPlace?.title() ?: "я здесь"} (сменить)", 13f, false, blue).apply {
+                    uiLbl("Откуда: ${fromPlace?.title() ?: "я здесь"} — сменить", 13f, P.accent, true).apply {
+                        setPadding(0, dp(4), 0, dp(2))
                         setOnClickListener { pickFrom() }
                     }
                 )
                 val dest = sp ?: Place("tmp", "", PType.OTHER, lat, lon, 40f)
-                val go = btn("Маршрут сюда") { goTo(dest) }
-                val close = btn("✕") { clearSel() }
+                val go = uiFill("Маршрут", P.accent, Ic.ROUTE) { goTo(dest) }
+                val close = uiOutline("Закрыть", P.muted) { clearSel() }
                 when {
-                    sp == null -> card.addView(row(go, btn("Сохранить") { addPlaceDialog(lat, lon) }, close))
-                    sp.id != "home" -> card.addView(row(go, btn("Удалить") { confirmDelete(sp) }, close))
+                    sp == null -> card.addView(row(go, uiOutline("Сохранить", P.accent, Ic.PLUS) { addPlaceDialog(lat, lon) }, close))
+                    sp.id != "home" -> card.addView(row(go, uiOutline("Удалить", 0xFFFF6B6B.toInt(), Ic.TRASH) { confirmDelete(sp) }, close))
                     else -> card.addView(row(go, close))
                 }
             }
             card.visibility = View.VISIBLE
         } else if (route != null) {
-            card.addView(tv("🧭 Идём ${route.dest.goPhrase()}", 17f, true))
+            card.addView(titleRow(Ic.COMPASS, "Идём ${route.dest.goPhrase()}"))
             val extra = if (route.straight) " · по прямой, без интернета" else ""
-            card.addView(tv("Осталось: ${Geo.fmtDist(Nav.remainingM)}$extra", 13f, false, gray))
-            card.addView(row(btn("Стоп") { Nav.stop(true) }))
+            card.addView(uiLbl("Осталось: ${Geo.fmtDist(Nav.remainingM)}$extra", 13f, P.muted).apply { setPadding(0, dp(8), 0, 0) })
+            card.addView(row(uiOutline("Остановить маршрут", 0xFFFF6B6B.toInt(), Ic.CLOSE) { Nav.stop(true) }))
             card.visibility = View.VISIBLE
         } else {
             card.visibility = View.GONE
@@ -275,15 +386,6 @@ class MapActivity : Activity() {
     }
 
     // ---------- действия ----------
-
-    private fun centerOnMe() {
-        val l = Locator.last
-        if (l == null) {
-            Toast.makeText(this, "Жду GPS…", Toast.LENGTH_SHORT).show()
-            return
-        }
-        map.centerOn(l.latitude, l.longitude, 16.5)
-    }
 
     private fun addHere() {
         val sl = map.selLat
@@ -302,47 +404,88 @@ class MapActivity : Activity() {
     }
 
     private fun addPlaceDialog(lat: Double, lon: Double) {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), 0)
-        }
         val types = PType.values().filter { it != PType.HOME }
-        val sp = Spinner(this)
-        sp.adapter = ArrayAdapter(
-            this, android.R.layout.simple_spinner_dropdown_item, types.map { it.emoji + " " + it.label }
-        )
-        val name = EditText(this).apply {
-            hint = "Название (например, Школа №5)"
-            setSingleLine()
-        }
-        box.addView(sp)
-        box.addView(name)
-        AlertDialog.Builder(this)
-            .setTitle("Новое место")
-            .setView(box)
-            .setPositiveButton("Сохранить") { _, _ ->
-                val t = types[sp.selectedItemPosition]
-                val p = Places.add(this, name.text.toString().trim().ifEmpty { t.label }, t, lat, lon)
+        var chosen = types[0]
+        sheet { box, close ->
+            box.addView(uiLbl("Новое место", 20f, P.text, true))
+            box.addView(uiLbl("Выбери тип — Mimora будет говорить «идём в школу?»", 13f, P.muted))
+            val grid = GridLayout(this).apply {
+                columnCount = 4
+                setPadding(0, dp(10), 0, dp(6))
+            }
+            val tiles = ArrayList<LinearLayout>()
+            val icons = ArrayList<IconView>()
+            fun paint() {
+                for (i in types.indices) {
+                    val sel = types[i] == chosen
+                    tiles[i].background = round(if (sel) withAlpha(P.accent, 0.2f) else withAlpha(P.muted, 0.1f), 14, if (sel) P.accent else 0)
+                    icons[i].set(types[i].ic, if (sel) P.accent else P.muted)
+                }
+            }
+            val w = (resources.displayMetrics.widthPixels - dp(32) - dp(40)) / 4
+            for (t in types) {
+                val tile = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(8), 0, dp(6))
+                }
+                val iv = IconView(this, t.ic, P.muted, 1f)
+                tile.addView(iv, LinearLayout.LayoutParams(dp(26), dp(26)))
+                tile.addView(uiLbl(t.label, 11f, P.text).apply { gravity = Gravity.CENTER })
+                tile.setOnClickListener {
+                    chosen = t
+                    paint()
+                }
+                tiles.add(tile)
+                icons.add(iv)
+                grid.addView(tile, GridLayout.LayoutParams().apply {
+                    width = w - dp(6)
+                    height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    setMargins(dp(3), dp(3), dp(3), dp(3))
+                })
+            }
+            paint()
+            box.addView(grid)
+            val name = uiInput("Название (например, Школа №5)")
+            box.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            box.addView(row(uiOutline("Отмена", P.muted) { close() }, uiFill("Сохранить") {
+                val p = Places.add(this, name.text.toString().trim().ifEmpty { chosen.label }, chosen, lat, lon)
                 map.select(p.lat, p.lon, p)
                 Engine.celebrate()
                 Engine.say("Запомнил: ${p.title()}!", 4500L, 2)
                 renderCard()
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
+                close()
+            }))
+        }.show()
     }
 
     private fun confirmDelete(p: Place) {
-        AlertDialog.Builder(this)
-            .setTitle("Удалить «${p.title()}»?")
-            .setPositiveButton("Удалить") { _, _ ->
+        sheet { box, close ->
+            box.addView(uiLbl("Удалить «${p.title()}»?", 19f, P.text, true))
+            box.addView(row(uiOutline("Отмена", P.muted) { close() }, uiFill("Удалить", 0xFFE5484D.toInt()) {
                 Places.remove(this, p.id)
                 if (fromPlace?.id == p.id) fromPlace = null
                 clearSel()
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
+                close()
+            }))
+        }.show()
     }
+
+    private fun placeRow(ic: Ic, title: String, sub: String, onClick: () -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(7), 0, dp(7))
+            addView(iconTile(ic, P.accent, 38))
+            val t = LinearLayout(this@MapActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, 0, 0)
+            }
+            t.addView(uiLbl(title, 15f, P.text, true))
+            if (sub.isNotEmpty()) t.addView(uiLbl(sub, 12f, P.muted))
+            addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            setOnClickListener { onClick() }
+        }
 
     private fun showPlaces() {
         val all = Places.all(this)
@@ -350,28 +493,36 @@ class MapActivity : Activity() {
             Toast.makeText(this, "Мест пока нет. Долгий тап по карте — добавить.", Toast.LENGTH_LONG).show()
             return
         }
-        val items = all.map { "${it.type.emoji} ${it.title()} · визитов ${it.visits}" }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Мои места")
-            .setItems(items) { _, i ->
-                val p = all[i]
-                map.centerOn(p.lat, p.lon, 16.5)
-                map.select(p.lat, p.lon, p)
-                renderCard()
+        sheet { box, close ->
+            box.addView(uiLbl("Мои места", 20f, P.text, true))
+            for (p in all) {
+                box.addView(placeRow(p.type.ic, p.title(), "визитов: ${p.visits}") {
+                    map.flyTo(p.lat, p.lon, 16.5)
+                    map.select(p.lat, p.lon, p)
+                    renderCard()
+                    close()
+                })
             }
-            .show()
+        }.show()
     }
 
     private fun pickFrom() {
         val all = Places.all(this)
-        val items = (listOf("📍 Я здесь") + all.map { "${it.type.emoji} ${it.title()}" }).toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Откуда строим маршрут?")
-            .setItems(items) { _, i ->
-                fromPlace = if (i == 0) null else all[i - 1]
+        sheet { box, close ->
+            box.addView(uiLbl("Откуда строим маршрут?", 20f, P.text, true))
+            box.addView(placeRow(Ic.TARGET, "Я здесь", "по моему GPS") {
+                fromPlace = null
                 renderCard()
+                close()
+            })
+            for (p in all) {
+                box.addView(placeRow(p.type.ic, p.title(), "") {
+                    fromPlace = p
+                    renderCard()
+                    close()
+                })
             }
-            .show()
+        }.show()
     }
 
     private fun goTo(dest: Place) {
@@ -394,7 +545,12 @@ class MapActivity : Activity() {
         map.clearSelection()
         Nav.startTo(this, dest, la, lo, from == null) { ok ->
             if (!ok) Toast.makeText(this, "Нет интернета для маршрута — поведу по стрелке", Toast.LENGTH_LONG).show()
-            Nav.route?.let { map.fitRoute(it) }
+            map.autoResume = true
+            if (from == null) {
+                map.startFollow(17.0)
+            } else {
+                Nav.route?.let { map.fitRoute(it) }
+            }
             renderCard()
         }
     }

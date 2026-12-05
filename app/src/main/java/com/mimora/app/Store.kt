@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-data class Pet(val id: String, val name: String, val bodyColor: Int, val eyeColor: Int)
+data class Pet(val id: String, val name: String, val bodyColor: Int, val eyeColor: Int, val acc: List<String> = emptyList())
 
 object Store {
     /** Радиус «дома» в метрах: дальше этого Mimora достаёт карту. */
@@ -25,7 +25,12 @@ object Store {
                 val arr = JSONArray(raw)
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
-                    out.add(Pet(o.getString("id"), o.getString("name"), o.getInt("body"), o.getInt("eye")))
+                    out.add(
+                        Pet(
+                            o.getString("id"), o.getString("name"), o.getInt("body"), o.getInt("eye"),
+                            o.optString("acc", "").split(",").filter { it.isNotEmpty() }
+                        )
+                    )
                 }
             } catch (_: Exception) {
             }
@@ -43,7 +48,7 @@ object Store {
         for (p in list) {
             arr.put(
                 JSONObject().put("id", p.id).put("name", p.name)
-                    .put("body", p.bodyColor).put("eye", p.eyeColor)
+                    .put("body", p.bodyColor).put("eye", p.eyeColor).put("acc", p.acc.joinToString(","))
             )
         }
         prefs(c).edit().putString("pets", arr.toString()).apply()
@@ -56,6 +61,16 @@ object Store {
         list.add(p)
         save(c, list)
         return p
+    }
+
+    /** Меняет имя, цвета и/или одежду существующего Mimora. */
+    fun updatePet(c: Context, id: String, name: String? = null, body: Int? = null, eye: Int? = null, acc: List<String>? = null) {
+        val list = pets(c).map {
+            if (it.id != id) it else Pet(
+                it.id, name?.ifBlank { null } ?: it.name, body ?: it.bodyColor, eye ?: it.eyeColor, acc ?: it.acc
+            )
+        }
+        save(c, list)
     }
 
     fun removePet(c: Context, id: String) {
@@ -84,6 +99,11 @@ object Store {
         prefs(c).edit().putString("home_lat", lat.toString()).putString("home_lon", lon.toString()).apply()
         Fog.reveal(c, lat, lon)
         Engine.env.cells = Fog.count
+    }
+
+    /** Сбрасывает кэш (после восстановления из резервной копии). */
+    fun reset() {
+        cache = null
     }
 
     fun voice(c: Context): Boolean = prefs(c).getBoolean("voice", false)

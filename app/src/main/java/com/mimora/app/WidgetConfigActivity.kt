@@ -31,13 +31,14 @@ class WidgetConfigActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(32), dp(20), dp(20))
+            setBackgroundColor(pal().bg)
         }
         root.addView(tv("Выбери Mimora", 24f, true))
         if (slots > 1) {
             root.addView(tv("В этом виджете живут двое. Если выбрать разных, они будут кидаться самолётиками.", 14f))
         }
         if (pets.size == 1 && slots > 1) {
-            root.addView(tv("Создай ещё одного Mimora в приложении, чтобы они были разными.", 13f, false, 0xFF8B98A5.toInt()))
+            root.addView(tv("Создай ещё одного Mimora в приложении, чтобы они были разными.", 13f, false, pal().muted))
         }
 
         val spinners = ArrayList<Spinner>()

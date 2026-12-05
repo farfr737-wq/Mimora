@@ -51,6 +51,17 @@ object Fog {
         loaded = true
     }
 
+    /** Забывает загруженное состояние (после восстановления из резервной копии). */
+    @Synchronized
+    fun reset() {
+        cells.clear()
+        loaded = false
+        lonStepV = 0.0
+        count = 0
+        stars = 0
+        version++
+    }
+
     fun lonStep(): Double = lonStepV
 
     fun ci(lat: Double): Int = floor(lat / LAT_STEP).toInt()
