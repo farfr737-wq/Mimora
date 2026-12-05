@@ -43,21 +43,79 @@ enum class Slot { HEAD, FACE, BODY }
  * value — скрытая «валюта» предмета (1…200), нужна только для логики апгрейдера, пользователю не показывается.
  * price — цена в звёздах; 0 значит «в магазине не продаётся, можно получить только в апгрейдере».
  */
-class Acc(val id: String, val name: String, val desc: String, val price: Int, val slot: Slot, val value: Int = price)
+class Acc(val id: String, val name: String, val desc: String, val price: Int, val slot: Slot, val value: Int = price, val cat: String = "")
 
 /** Магазин: аксессуары и темы за найденные на карте звёзды. */
 object Shop {
     val accs = listOf(
         // продаются в магазине
-        Acc("bow", "Бантик", "Аккуратный красный бант", 1, Slot.HEAD, 1),
-        Acc("santa", "Новогодняя шапка", "Тёплая, с помпоном", 1, Slot.HEAD, 1),
-        Acc("glasses", "Очки", "Круглые, как у умников", 1, Slot.FACE, 1),
-        Acc("web", "Паутина", "Для Хэллоуина", 1, Slot.FACE, 1),
-        Acc("tophat", "Цилиндр", "Для особых случаев", 2, Slot.HEAD, 2),
-        Acc("witch", "Шляпа ведьмы", "Хэллоуин круглый год", 2, Slot.HEAD, 2),
-        Acc("phones", "Наушники", "Музыка всегда с собой", 2, Slot.HEAD, 2),
-        Acc("scarf", "Шарф", "Полосатый и тёплый", 2, Slot.BODY, 2),
-        Acc("hoodie", "Худи", "Повседневка", 2, Slot.BODY, 2),
+        Acc("bow", "Бантик", "Аккуратный красный бант", 1, Slot.HEAD, 1, "cute"),
+        Acc("santa", "Новогодняя шапка", "Тёплая, с помпоном", 1, Slot.HEAD, 1, "funny"),
+        Acc("glasses", "Очки", "Круглые, как у умников", 1, Slot.FACE, 1, "everyday"),
+        Acc("web", "Паутина", "Для Хэллоуина", 1, Slot.FACE, 1, "funny"),
+        Acc("tophat", "Цилиндр", "Для особых случаев", 2, Slot.HEAD, 2, "funny"),
+        Acc("witch", "Шляпа ведьмы", "Хэллоуин круглый год", 2, Slot.HEAD, 2, "funny"),
+        Acc("phones", "Наушники", "Музыка всегда с собой", 2, Slot.HEAD, 2, "everyday"),
+        Acc("scarf", "Шарф", "Полосатый и тёплый", 2, Slot.BODY, 2, "everyday"),
+        Acc("hoodie", "Худи", "Повседневка", 2, Slot.BODY, 2, "everyday"),
+        // ---- категории магазина ----
+        // Повседневные
+        Acc("tshirt", "Футболка", "Простая и удобная", 1, Slot.BODY, 1, "everyday"),
+        Acc("backpack", "Рюкзак", "Всё нужное с собой", 2, Slot.BODY, 2, "everyday"),
+        Acc("mask", "Маска", "Берегись простуды", 1, Slot.FACE, 1, "everyday"),
+        Acc("bandana", "Бандана", "Красная, в горошек", 1, Slot.HEAD, 1, "everyday"),
+        Acc("headset", "Гарнитура", "Всегда на связи", 2, Slot.FACE, 2, "everyday"),
+        Acc("beret", "Берет", "Немного по-парижски", 2, Slot.HEAD, 2, "everyday"),
+        // Милые
+        Acc("hearts", "Сердечки в глазах", "Любовь с первого взгляда", 2, Slot.FACE, 2, "cute"),
+        Acc("whiskers", "Усики", "Как у котика", 1, Slot.FACE, 1, "cute"),
+        Acc("starcheeks", "Звёздочки на щеках", "Блестят на солнце", 1, Slot.FACE, 1, "cute"),
+        Acc("daisy", "Веночек", "Из ромашек", 2, Slot.HEAD, 2, "cute"),
+        Acc("bearears", "Ушки мишки", "Мягкие и круглые", 2, Slot.HEAD, 2, "cute"),
+        Acc("heartclip", "Заколка-сердце", "Маленькая, но заметная", 1, Slot.HEAD, 1, "cute"),
+        Acc("lollipop", "Леденец", "Сладкий-сладкий", 1, Slot.FACE, 1, "cute"),
+        Acc("bell", "Колокольчик", "Звенит, когда радуется", 1, Slot.BODY, 1, "cute"),
+        Acc("plaster", "Пластырь", "Ничего страшного", 1, Slot.FACE, 1, "cute"),
+        // Смешные
+        Acc("fakenose", "Нос с усами", "Очки, нос, усы — полный набор", 2, Slot.FACE, 2, "funny"),
+        Acc("banana", "Банан", "Просто банан на голове", 1, Slot.HEAD, 1, "funny"),
+        Acc("pizza", "Кусок пиццы", "С пепперони", 2, Slot.HEAD, 2, "funny"),
+        Acc("cone", "Дорожный конус", "Осторожно, ремонт", 1, Slot.HEAD, 1, "funny"),
+        Acc("duck", "Уточка", "Кря", 2, Slot.HEAD, 2, "funny"),
+        Acc("bucket", "Ведро", "Не спрашивай", 1, Slot.HEAD, 1, "funny"),
+        // Minecraft (рисунки в пиксельном стиле, не официальные)
+        Acc("mc_grass", "Блок травы", "Кубик с травкой", 2, Slot.HEAD, 2, "minecraft"),
+        Acc("mc_diamondhelm", "Алмазный шлем", "Блестит и защищает", 3, Slot.HEAD, 3, "minecraft"),
+        Acc("mc_pumpkin", "Тыквенная голова", "С вырезанным лицом", 2, Slot.HEAD, 2, "minecraft"),
+        Acc("mc_creeper", "Зелёный подрывник", "Тссс… не взорвись", 2, Slot.FACE, 2, "minecraft"),
+        Acc("mc_sword", "Алмазный меч", "Острый, голубой", 2, Slot.BODY, 2, "minecraft"),
+        Acc("mc_torch", "Факел", "Светит в пещерах", 1, Slot.BODY, 1, "minecraft"),
+        Acc("mc_pixelshades", "Пиксельные очки", "Deal with it", 2, Slot.FACE, 2, "minecraft"),
+        Acc("mc_tnt", "Динамитный блок", "Осторожно, шипит", 2, Slot.BODY, 2, "minecraft"),
+        Acc("mc_heartbar", "Пиксельное сердце", "Одна жизнь в запасе", 1, Slot.BODY, 1, "minecraft"),
+        Acc("mc_chest", "Сундук с сокровищами", "Что внутри?", 2, Slot.HEAD, 2, "minecraft"),
+        // Roblox (кубический стиль, не официальные рисунки)
+        Acc("rb_fedora", "Федора", "Классика аватаров", 2, Slot.HEAD, 2, "roblox"),
+        Acc("rb_blockhair", "Блочная причёска", "Кубиками и по линейке", 2, Slot.HEAD, 2, "roblox"),
+        Acc("rb_cap", "Кепка новичка", "Для первой игры", 1, Slot.HEAD, 1, "roblox"),
+        Acc("rb_wings", "Блочные крылья", "Пиксельные и белые", 3, Slot.BODY, 3, "roblox"),
+        Acc("rb_smile", "Улыбка-смайл", "Всегда в хорошем настроении", 1, Slot.FACE, 1, "roblox"),
+        Acc("rb_coin", "Золотая монета", "Валюта виртуальных миров", 1, Slot.BODY, 1, "roblox"),
+        Acc("rb_crown", "Блочная корона", "Из золотых кубиков", 3, Slot.HEAD, 3, "roblox"),
+        Acc("rb_visor", "Неоновый визор", "Переливается", 2, Slot.FACE, 2, "roblox"),
+        Acc("rb_backpack", "Кубический рюкзак", "Квадратный и вместительный", 2, Slot.BODY, 2, "roblox"),
+        Acc("rb_valk", "Рогатый кубошлем", "Для эпичных боёв", 3, Slot.HEAD, 3, "roblox"),
+        // Средневековье
+        Acc("md_helmet", "Рыцарский шлем", "С красным плюмажем", 3, Slot.HEAD, 3, "medieval"),
+        Acc("md_hood", "Капюшон лучника", "Зелёный, с пером", 2, Slot.HEAD, 2, "medieval"),
+        Acc("md_circlet", "Серебряный обруч", "С синим камнем", 2, Slot.HEAD, 2, "medieval"),
+        Acc("md_jester", "Колпак шута", "С бубенчиками", 2, Slot.HEAD, 2, "medieval"),
+        Acc("md_beard", "Борода мудреца", "Седая и длинная", 2, Slot.FACE, 2, "medieval"),
+        Acc("md_shield", "Щит с крестом", "Защитит от всего", 3, Slot.BODY, 3, "medieval"),
+        Acc("md_tunic", "Туника", "Зелёная, с поясом", 2, Slot.BODY, 2, "medieval"),
+        Acc("md_cloak", "Королевская мантия", "С меховым воротником", 3, Slot.BODY, 3, "medieval"),
+        Acc("md_chainmail", "Кольчуга", "Звенит при ходьбе", 3, Slot.BODY, 3, "medieval"),
+        Acc("md_amulet", "Амулет", "Рубин в золоте", 1, Slot.BODY, 1, "medieval"),
         // только из апгрейдера: голова
         Acc("cap", "Кепка", "Козырьком вперёд", 0, Slot.HEAD, 3),
         Acc("beanie", "Шапка-бини", "С отворотом и помпоном", 0, Slot.HEAD, 5),
@@ -100,6 +158,38 @@ object Shop {
 
     /** Что продаётся в магазине за звёзды. */
     val forSale: List<Acc> get() = accs.filter { it.price > 0 }
+
+    /** Категории магазина (id, название). */
+    val cats = listOf(
+        "everyday" to "Повседневные", "cute" to "Милые", "funny" to "Смешные",
+        "minecraft" to "Minecraft", "roblox" to "Roblox", "medieval" to "Средневековье"
+    )
+
+    const val PACK_DISCOUNT = 25
+
+    fun inCat(cat: String): List<Acc> = accs.filter { it.cat == cat && it.price > 0 }
+
+    /** Что ещё не куплено в категории. */
+    fun packLeft(c: Context, cat: String): List<Acc> = inCat(cat).filter { !owns(c, it.id) }
+
+    /** Цена этих предметов поштучно. */
+    fun packFull(c: Context, cat: String): Int = packLeft(c, cat).sumOf { it.price }
+
+    /** Цена пака: всё, что осталось купить в категории, со скидкой 25% (округление вверх). */
+    fun packPrice(c: Context, cat: String): Int {
+        val full = packFull(c, cat)
+        return if (full == 0) 0 else Math.ceil(full * (100 - PACK_DISCOUNT) / 100.0).toInt().coerceAtLeast(1)
+    }
+
+    fun buyPack(c: Context, cat: String): Boolean {
+        val left = packLeft(c, cat)
+        if (left.isEmpty()) return true
+        val price = packPrice(c, cat)
+        if (balance(c) < price) return false
+        val set = ownedSet(c) + left.map { it.id }
+        prefs(c).edit().putString("owned", set.joinToString(",")).putInt("stars_spent", spent(c) + price).apply()
+        return true
+    }
 
     fun find(id: String): Acc? = accs.firstOrNull { it.id == id }
 

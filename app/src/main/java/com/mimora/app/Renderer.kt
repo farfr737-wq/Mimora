@@ -595,6 +595,7 @@ object Renderer {
                 }
                 else -> {
                     drawNew(c, id, body, eye)
+                    drawShopItem(c, id, body, eye)
                     if (Shop.find(id)?.slot == Slot.HEAD) head = true
                 }
             }
@@ -887,6 +888,365 @@ object Renderer {
                     poly(c, 0xFFFFA726.toInt(), l + 2f, 42f, l + 14f, 42f, l + 8f, 42f + len)
                     poly(c, 0xFFFFEE58.toInt(), l + 5f, 42f, l + 11f, 42f, l + 8f, 42f + len * 0.55f)
                 }
+            }
+        }
+    }
+
+    // ---------- косметика из категорий магазина ----------
+
+    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+    }
+
+    private fun heart(c: Canvas, x: Float, y: Float, s: Float, col: Int) {
+        dot(c, x - s * 0.25f, y - s * 0.1f, s * 0.28f, col)
+        dot(c, x + s * 0.25f, y - s * 0.1f, s * 0.28f, col)
+        poly(c, col, x - s * 0.51f, y - s * 0.02f, x + s * 0.51f, y - s * 0.02f, x, y + s * 0.55f)
+    }
+
+    private fun star4(c: Canvas, x: Float, y: Float, r: Float, col: Int) {
+        poly(
+            c, col, x, y - r, x + r * 0.25f, y - r * 0.25f, x + r, y, x + r * 0.25f, y + r * 0.25f,
+            x, y + r, x - r * 0.25f, y + r * 0.25f, x - r, y, x - r * 0.25f, y - r * 0.25f
+        )
+    }
+
+    private fun drawShopItem(c: Canvas, id: String, body: Int, eye: Int) {
+        val ts = System.currentTimeMillis() % 100000L / 1000f
+        val ink = if (lum(body) > 0.55f) 0xFF2B3440.toInt() else 0xFFE8EEF4.toInt()
+        when (id) {
+            // ---- повседневные ----
+            "tshirt" -> {
+                rr(c, -50f, 33f, 50f, 50f, 9f, 0xFF26A69A.toInt())
+                poly(c, Color.WHITE, -9f, 33f, 9f, 33f, 0f, 42f)
+                rr(c, -50f, 44f, 50f, 46f, 0f, al(Color.WHITE, 0.5f))
+            }
+            "backpack" -> {
+                rr(c, -59f, 0f, -49f, 38f, 5f, 0xFF8D6E63.toInt())
+                rr(c, 49f, 0f, 59f, 38f, 5f, 0xFF8D6E63.toInt())
+                ln(c, 0xFF6D4C41.toInt(), 5f, -30f, 31f, -30f, 50f)
+                ln(c, 0xFF6D4C41.toInt(), 5f, 30f, 31f, 30f, 50f)
+                rr(c, -33f, 40f, -27f, 44f, 1f, 0xFFFFC107.toInt())
+                rr(c, 27f, 40f, 33f, 44f, 1f, 0xFFFFC107.toInt())
+            }
+            "mask" -> {
+                ln(c, 0xFFB0BEC5.toInt(), 2f, -26f, 14f, -44f, 4f)
+                ln(c, 0xFFB0BEC5.toInt(), 2f, 26f, 14f, 44f, 4f)
+                rr(c, -27f, 8f, 27f, 34f, 9f, 0xFFB3E5FC.toInt())
+                for (y in floatArrayOf(15f, 21f, 27f)) ln(c, al(Color.WHITE, 0.8f), 1.4f, -22f, y, 22f, y)
+            }
+            "bandana" -> {
+                rr(c, -50f, -48f, 50f, -36f, 3f, 0xFFD32F2F.toInt())
+                var x = -44f
+                while (x < 46f) { dot(c, x, -42f, 1.6f, Color.WHITE); x += 11f }
+                poly(c, 0xFFB71C1C.toInt(), 48f, -44f, 62f, -54f, 62f, -34f)
+            }
+            "headset" -> {
+                rr(c, -58f, -18f, -45f, 8f, 5f, 0xFF263238.toInt())
+                line.color = 0xFF263238.toInt(); line.strokeWidth = 3.4f
+                path.reset(); path.moveTo(-51f, 6f); path.quadTo(-48f, 30f, -16f, 27f); c.drawPath(path, line)
+                dot(c, -14f, 27f, 4.6f, 0xFF263238.toInt())
+                dot(c, -14f, 27f, 2f, 0xFFE53935.toInt())
+            }
+            "beret" -> {
+                ov(c, -36f, -62f, 30f, -43f, 0xFF8E24AA.toInt())
+                rr(c, -5f, -66f, 1f, -60f, 2f, 0xFF6A1B9A.toInt())
+            }
+            // ---- милые ----
+            "hearts" -> {
+                heart(c, -22f, -14f, 22f, 0xFFFF4081.toInt())
+                heart(c, 22f, -14f, 22f, 0xFFFF4081.toInt())
+                dot(c, -27f, -20f, 2.2f, al(Color.WHITE, 0.8f)); dot(c, 17f, -20f, 2.2f, al(Color.WHITE, 0.8f))
+            }
+            "whiskers" -> for (sd in intArrayOf(-1, 1)) for (k in -1..1) {
+                ln(c, ink, 1.8f, sd * 34f, 13f + k * 5f, sd * 53f, 9f + k * 10f)
+            }
+            "starcheeks" -> {
+                star4(c, -33f, 14f, 7f, 0xFFFFD54F.toInt()); star4(c, 33f, 14f, 7f, 0xFFFFD54F.toInt())
+                star4(c, -42f, 22f, 3.5f, 0xFFFF80AB.toInt()); star4(c, 42f, 22f, 3.5f, 0xFFFF80AB.toInt())
+            }
+            "daisy" -> {
+                ln(c, 0xFF66BB6A.toInt(), 3f, -44f, -46f, 44f, -46f)
+                var x = -36f
+                while (x <= 36f) {
+                    for (i in 0 until 4) {
+                        val a = i * TWO_PI / 4f
+                        dot(c, x + 4.2f * cos(a), -49f + 4.2f * sin(a), 3.2f, Color.WHITE)
+                    }
+                    dot(c, x, -49f, 2.6f, 0xFFFFC107.toInt())
+                    x += 18f
+                }
+            }
+            "bearears" -> for (sd in intArrayOf(-1, 1)) {
+                dot(c, sd * 34f, -50f, 11f, 0xFF8D6E63.toInt())
+                dot(c, sd * 34f, -50f, 5.5f, 0xFFD7B59A.toInt())
+            }
+            "heartclip" -> heart(c, -30f, -54f, 17f, 0xFFFF4081.toInt())
+            "lollipop" -> {
+                ln(c, 0xFFF5F5F5.toInt(), 2.8f, 29f, 32f, 38f, 52f)
+                dot(c, 27f, 25f, 10f, 0xFFFF4081.toInt())
+                line.color = Color.WHITE; line.strokeWidth = 2f
+                c.drawCircle(27f, 25f, 6f, line); c.drawCircle(27f, 25f, 2.2f, line)
+            }
+            "bell" -> {
+                rr(c, -50f, 33f, 50f, 40f, 2f, 0xFFE53935.toInt())
+                dot(c, 0f, 46f, 7f, 0xFFFFC107.toInt())
+                ln(c, 0xFFFFA000.toInt(), 1.6f, -5f, 45f, 5f, 45f)
+                dot(c, 0f, 49.5f, 1.5f, 0xFF3E2723.toInt())
+            }
+            "plaster" -> {
+                c.save()
+                c.rotate(-30f, 28f, 16f)
+                rr(c, 12f, 10f, 44f, 22f, 4f, 0xFFFFCC80.toInt())
+                rr(c, 23f, 10f, 33f, 22f, 0f, 0xFFFFE0B2.toInt())
+                c.restore()
+            }
+            // ---- смешные ----
+            "fakenose" -> {
+                line.color = 0xFF212121.toInt(); line.strokeWidth = 3f
+                c.drawCircle(-22f, -9.5f, 16f, line); c.drawCircle(22f, -9.5f, 16f, line)
+                c.drawLine(-6f, -12f, 6f, -12f, line)
+                ov(c, -9f, 0f, 9f, 22f, 0xFFFFCC9E.toInt())
+                for (sd in intArrayOf(-1, 1)) {
+                    path.reset()
+                    path.moveTo(0f, 20f); path.quadTo(sd * 12f, 15f, sd * 26f, 22f)
+                    path.quadTo(sd * 18f, 30f, 0f, 27f); path.close()
+                    fill.color = 0xFF212121.toInt(); c.drawPath(path, fill)
+                }
+            }
+            "banana" -> {
+                line.color = 0xFFFFEB3B.toInt(); line.strokeWidth = 11f
+                path.reset(); path.moveTo(-30f, -49f); path.quadTo(0f, -80f, 30f, -49f); c.drawPath(path, line)
+                dot(c, -30f, -49f, 3.4f, 0xFF6D4C41.toInt()); dot(c, 30f, -49f, 3.4f, 0xFF6D4C41.toInt())
+            }
+            "pizza" -> {
+                poly(c, 0xFFFFC107.toInt(), 0f, -47f, -27f, -72f, 27f, -72f)
+                rr(c, -28f, -77f, 28f, -70f, 3.5f, 0xFFD2691E.toInt())
+                dot(c, -8f, -65f, 4.2f, 0xFFD32F2F.toInt()); dot(c, 9f, -62f, 3.8f, 0xFFD32F2F.toInt()); dot(c, 0f, -54f, 3.2f, 0xFFD32F2F.toInt())
+            }
+            "cone" -> {
+                rr(c, -21f, -52f, 21f, -46f, 2f, 0xFFE65100.toInt())
+                poly(c, 0xFFFF6D00.toInt(), -14f, -52f, 14f, -52f, 5f, -76f, -5f, -76f)
+                poly(c, Color.WHITE, -10f, -60f, 10f, -60f, 8f, -67f, -8f, -67f)
+            }
+            "duck" -> {
+                ov(c, -16f, -63f, 16f, -46f, 0xFFFFEB3B.toInt())
+                dot(c, 11f, -67f, 8f, 0xFFFFEB3B.toInt())
+                poly(c, 0xFFFF9800.toInt(), 17f, -68f, 27f, -65f, 17f, -62f)
+                dot(c, 12f, -69f, 1.5f, 0xFF212121.toInt())
+                ov(c, -10f, -58f, 4f, -50f, 0xFFFBC02D.toInt())
+            }
+            "bucket" -> {
+                line.color = 0xFF455A64.toInt(); line.strokeWidth = 2f
+                path.reset(); path.moveTo(-22f, -72f); path.quadTo(0f, -88f, 22f, -72f); c.drawPath(path, line)
+                poly(c, 0xFF90A4AE.toInt(), -29f, -46f, 29f, -46f, 23f, -72f, -23f, -72f)
+                rr(c, -25f, -76f, 25f, -70f, 2f, 0xFFB0BEC5.toInt())
+                rr(c, -28f, -58f, 28f, -55f, 0f, 0xFF607D8B.toInt())
+            }
+            // ---- Minecraft-стиль ----
+            "mc_grass" -> {
+                rr(c, -26f, -72f, 26f, -62f, 0f, 0xFF4CAF50.toInt())
+                rr(c, -26f, -62f, 26f, -48f, 0f, 0xFF795548.toInt())
+                rr(c, -20f, -70f, -14f, -66f, 0f, 0xFF388E3C.toInt()); rr(c, 10f, -69f, 18f, -65f, 0f, 0xFF388E3C.toInt())
+                rr(c, -18f, -58f, -12f, -52f, 0f, 0xFF5D4037.toInt()); rr(c, 8f, -60f, 14f, -54f, 0f, 0xFF5D4037.toInt())
+                rr(c, -4f, -54f, 2f, -49f, 0f, 0xFF6D4C41.toInt())
+            }
+            "mc_diamondhelm" -> {
+                rr(c, -32f, -68f, 32f, -46f, 0f, 0xFF4DD0E1.toInt())
+                rr(c, -32f, -68f, 32f, -64f, 0f, 0xFF80DEEA.toInt())
+                rr(c, -26f, -56f, 26f, -50f, 0f, 0xFF006064.toInt())
+                rr(c, -28f, -62f, -20f, -58f, 0f, Color.WHITE)
+                rr(c, -32f, -50f, -26f, -46f, 0f, 0xFF00ACC1.toInt()); rr(c, 26f, -50f, 32f, -46f, 0f, 0xFF00ACC1.toInt())
+            }
+            "mc_pumpkin" -> {
+                rr(c, -24f, -72f, 24f, -46f, 0f, 0xFFFF9800.toInt())
+                rr(c, -4f, -77f, 4f, -72f, 0f, 0xFF4CAF50.toInt())
+                rr(c, -17f, -64f, -9f, -56f, 0f, 0xFF3E2723.toInt()); rr(c, 9f, -64f, 17f, -56f, 0f, 0xFF3E2723.toInt())
+                rr(c, -13f, -54f, 13f, -50f, 0f, 0xFF3E2723.toInt())
+            }
+            "mc_creeper" -> {
+                rr(c, -44f, -34f, 44f, 34f, 0f, 0xFF4CAF50.toInt())
+                val d = 0xFF1B5E20.toInt()
+                rr(c, -32f, -24f, -12f, -4f, 0f, d); rr(c, 12f, -24f, 32f, -4f, 0f, d)
+                rr(c, -7f, -2f, 7f, 14f, 0f, d)
+                rr(c, -16f, 10f, -7f, 30f, 0f, d); rr(c, 7f, 10f, 16f, 30f, 0f, d)
+            }
+            "mc_sword" -> {
+                c.save()
+                c.translate(36f, 40f); c.rotate(35f)
+                rr(c, -3.5f, -26f, 3.5f, 6f, 0f, 0xFF4DD0E1.toInt())
+                poly(c, 0xFF80DEEA.toInt(), -3.5f, -26f, 3.5f, -26f, 0f, -32f)
+                rr(c, -9f, 6f, 9f, 10f, 0f, 0xFF8D6E63.toInt())
+                rr(c, -2.4f, 10f, 2.4f, 20f, 0f, 0xFF5D4037.toInt())
+                c.restore()
+            }
+            "mc_torch" -> {
+                val fl = 1f + 0.12f * sin(ts * 20f)
+                c.save()
+                c.translate(-42f, 34f)
+                dot(c, 0f, -8f, 15f * fl, al(0xFFFFC107.toInt(), 0.22f))
+                rr(c, -3f, -2f, 3f, 22f, 0f, 0xFF6D4C41.toInt())
+                poly(c, 0xFFFF9800.toInt(), 0f, -15f * fl, 6f, -2f, -6f, -2f)
+                poly(c, 0xFFFFEB3B.toInt(), 0f, -9f * fl, 3.5f, -2f, -3.5f, -2f)
+                c.restore()
+            }
+            "mc_pixelshades" -> {
+                val k = 0xFF111111.toInt()
+                rr(c, -44f, -30f, -2f, -8f, 0f, k); rr(c, 2f, -30f, 44f, -8f, 0f, k)
+                rr(c, -2f, -30f, 2f, -24f, 0f, k)
+                rr(c, -40f, -26f, -32f, -22f, 0f, al(Color.WHITE, 0.9f)); rr(c, 6f, -26f, 14f, -22f, 0f, al(Color.WHITE, 0.9f))
+            }
+            "mc_tnt" -> {
+                rr(c, -24f, 30f, 24f, 50f, 0f, 0xFFE53935.toInt())
+                rr(c, -24f, 36f, 24f, 45f, 0f, 0xFFEEEEEE.toInt())
+                txt.color = 0xFF212121.toInt(); txt.textSize = 9f
+                c.drawText("TNT", 0f, 43.5f, txt)
+            }
+            "mc_heartbar" -> {
+                val pat = arrayOf("0110110", "1111111", "1111111", "0111110", "0011100", "0001000")
+                for ((r, row) in pat.withIndex()) for ((i, ch) in row.withIndex()) {
+                    if (ch == '1') rr(c, -14f + i * 4f, 28f + r * 4f, -10f + i * 4f, 32f + r * 4f, 0f, 0xFFE53935.toInt())
+                }
+                rr(c, -10f, 30f, -6f, 34f, 0f, 0xFFFF8A80.toInt())
+            }
+            "mc_chest" -> {
+                rr(c, -25f, -70f, 25f, -47f, 3f, 0xFF8D6E63.toInt())
+                rr(c, -25f, -70f, 25f, -60f, 3f, 0xFF6D4C41.toInt())
+                rr(c, -4f, -64f, 4f, -55f, 1f, 0xFFFFC107.toInt())
+                rr(c, -25f, -61f, 25f, -59f, 0f, 0xFF4E342E.toInt())
+            }
+            // ---- Roblox-стиль ----
+            "rb_fedora" -> {
+                ov(c, -37f, -56f, 37f, -43f, 0xFF37474F.toInt())
+                rr(c, -20f, -69f, 20f, -48f, 5f, 0xFF37474F.toInt())
+                rr(c, -20f, -57f, 20f, -51f, 0f, 0xFFD32F2F.toInt())
+            }
+            "rb_blockhair" -> {
+                rr(c, -42f, -66f, 42f, -44f, 4f, 0xFF5D4037.toInt())
+                rr(c, -46f, -52f, -38f, -30f, 2f, 0xFF5D4037.toInt()); rr(c, 38f, -52f, 46f, -30f, 2f, 0xFF5D4037.toInt())
+                rr(c, -42f, -50f, 42f, -44f, 0f, 0xFF4E342E.toInt())
+            }
+            "rb_cap" -> {
+                path.reset()
+                path.moveTo(-30f, -47f); path.quadTo(-30f, -65f, 0f, -65f); path.quadTo(30f, -65f, 30f, -47f); path.close()
+                fill.color = 0xFFE53935.toInt(); c.drawPath(path, fill)
+                rr(c, 6f, -52f, 50f, -46f, 1f, 0xFFB71C1C.toInt())
+                rr(c, -7f, -61f, 7f, -52f, 1f, Color.WHITE)
+            }
+            "rb_wings" -> for (sd in intArrayOf(-1, 1)) for (k in 0..3) {
+                val x1 = 50f + k * 3.5f
+                val x2 = x1 + 6f
+                val l = if (sd < 0) -x2 else x1
+                val r = if (sd < 0) -x1 else x2
+                rr(c, l, 20f - k * 12f, r, 32f - k * 12f, 0f, if (k % 2 == 0) 0xFFF5F5F5.toInt() else 0xFFE0E0E0.toInt())
+            }
+            "rb_smile" -> {
+                line.color = 0xFF212121.toInt(); line.strokeWidth = 4.4f
+                path.reset(); path.moveTo(-22f, 14f); path.quadTo(0f, 38f, 22f, 14f); c.drawPath(path, line)
+            }
+            "rb_coin" -> {
+                dot(c, 0f, 42f, 9f, 0xFFFFC107.toInt())
+                line.color = 0xFFFFA000.toInt(); line.strokeWidth = 1.8f
+                c.drawCircle(0f, 42f, 6.2f, line)
+                rr(c, -2.2f, 37.5f, 2.2f, 46.5f, 0f, 0xFFFFA000.toInt())
+            }
+            "rb_crown" -> {
+                val g = 0xFFFFC107.toInt()
+                rr(c, -27f, -57f, 27f, -47f, 0f, g)
+                rr(c, -27f, -69f, -15f, -57f, 0f, 0xFFFFD54F.toInt())
+                rr(c, -6f, -74f, 6f, -57f, 0f, 0xFFFFD54F.toInt())
+                rr(c, 15f, -69f, 27f, -57f, 0f, 0xFFFFD54F.toInt())
+                rr(c, -3f, -54f, 3f, -50f, 0f, 0xFFE53935.toInt())
+            }
+            "rb_visor" -> {
+                rr(c, -45f, -30f, 45f, -6f, 6f, 0xFF101820.toInt())
+                hsv[0] = (ts * 120f) % 360f; hsv[1] = 0.8f; hsv[2] = 1f
+                rr(c, -40f, -22f, 40f, -14f, 3f, Color.HSVToColor(hsv))
+            }
+            "rb_backpack" -> {
+                rr(c, -63f, 4f, -48f, 36f, 3f, 0xFF1E88E5.toInt())
+                rr(c, 48f, 4f, 63f, 36f, 3f, 0xFF1E88E5.toInt())
+                ln(c, 0xFF1565C0.toInt(), 5f, -28f, 32f, -28f, 50f)
+                ln(c, 0xFF1565C0.toInt(), 5f, 28f, 32f, 28f, 50f)
+            }
+            "rb_valk" -> {
+                rr(c, -44f, -73f, -32f, -52f, 0f, 0xFFFFC107.toInt()); rr(c, 32f, -73f, 44f, -52f, 0f, 0xFFFFC107.toInt())
+                rr(c, -48f, -73f, -40f, -66f, 0f, 0xFFFFD54F.toInt()); rr(c, 40f, -73f, 48f, -66f, 0f, 0xFFFFD54F.toInt())
+                rr(c, -31f, -66f, 31f, -46f, 2f, 0xFF607D8B.toInt())
+                rr(c, -14f, -57f, 14f, -52f, 0f, 0xFF263238.toInt())
+            }
+            // ---- средневековье ----
+            "md_helmet" -> {
+                path.reset()
+                path.moveTo(0f, -68f); path.quadTo(8f, -76f, 24f, -71f); path.quadTo(14f, -70f, 6f, -66f); path.close()
+                fill.color = 0xFFD32F2F.toInt(); c.drawPath(path, fill)
+                rr(c, -33f, -69f, 33f, -46f, 11f, 0xFF90A4AE.toInt())
+                rr(c, -24f, -57f, 24f, -51f, 1f, 0xFF37474F.toInt())
+                ln(c, 0xFF78909C.toInt(), 2f, 0f, -69f, 0f, -57f)
+            }
+            "md_hood" -> {
+                path.reset()
+                path.moveTo(-36f, -46f); path.quadTo(-36f, -71f, 0f, -71f); path.quadTo(36f, -71f, 36f, -46f)
+                path.lineTo(28f, -46f); path.quadTo(24f, -59f, 0f, -59f); path.quadTo(-24f, -59f, -28f, -46f); path.close()
+                fill.color = 0xFF2E7D32.toInt(); c.drawPath(path, fill)
+                ln(c, 0xFFE53935.toInt(), 3f, 22f, -61f, 35f, -74f)
+            }
+            "md_circlet" -> {
+                rr(c, -33f, -53f, 33f, -47f, 2f, 0xFFCFD8DC.toInt())
+                for (x in floatArrayOf(-22f, 0f, 22f)) poly(c, 0xFFCFD8DC.toInt(), x - 5f, -52f, x, -62f, x + 5f, -52f)
+                dot(c, 0f, -50f, 3.6f, 0xFF2979FF.toInt())
+            }
+            "md_jester" -> {
+                poly(c, 0xFFE53935.toInt(), -32f, -47f, -50f, -70f, -8f, -50f)
+                poly(c, 0xFF1E88E5.toInt(), 32f, -47f, 50f, -70f, 8f, -50f)
+                rr(c, -32f, -52f, 32f, -46f, 2f, 0xFFFFC107.toInt())
+                dot(c, -50f, -70f, 3.6f, 0xFFFFC107.toInt()); dot(c, 50f, -70f, 3.6f, 0xFFFFC107.toInt())
+            }
+            "md_beard" -> {
+                path.reset()
+                path.moveTo(-34f, 10f); path.quadTo(-38f, 46f, 0f, 52f); path.quadTo(38f, 46f, 34f, 10f)
+                path.quadTo(0f, 24f, -34f, 10f); path.close()
+                fill.color = 0xFFBDBDBD.toInt(); c.drawPath(path, fill)
+                ln(c, 0xFF9E9E9E.toInt(), 1.6f, -14f, 28f, -12f, 44f)
+                ln(c, 0xFF9E9E9E.toInt(), 1.6f, 0f, 30f, 0f, 48f)
+                ln(c, 0xFF9E9E9E.toInt(), 1.6f, 14f, 28f, 12f, 44f)
+            }
+            "md_shield" -> {
+                path.reset()
+                path.moveTo(-54f, 24f); path.lineTo(-22f, 24f); path.lineTo(-22f, 40f)
+                path.quadTo(-22f, 53f, -38f, 60f); path.quadTo(-54f, 53f, -54f, 40f); path.close()
+                fill.color = 0xFF1565C0.toInt(); c.drawPath(path, fill)
+                line.color = 0xFFFFC107.toInt(); line.strokeWidth = 2f; c.drawPath(path, line)
+                rr(c, -40f, 28f, -36f, 54f, 0f, Color.WHITE)
+                rr(c, -49f, 36f, -27f, 40f, 0f, Color.WHITE)
+            }
+            "md_tunic" -> {
+                rr(c, -50f, 33f, 50f, 50f, 8f, 0xFF43A047.toInt())
+                rr(c, -50f, 40f, 50f, 44f, 0f, 0xFF5D4037.toInt())
+                rr(c, -5f, 38.5f, 5f, 45.5f, 1f, 0xFFFFC107.toInt())
+            }
+            "md_cloak" -> {
+                for (sd in intArrayOf(-1, 1)) poly(c, 0xFFB71C1C.toInt(), sd * 52f, 34f, sd * 61f, 64f, sd * 44f, 50f)
+                rr(c, -52f, 32f, 52f, 47f, 6f, 0xFFB71C1C.toInt())
+                var x = -48f
+                while (x <= 48f) { dot(c, x, 33f, 5f, 0xFFF5F5F5.toInt()); x += 8f }
+            }
+            "md_chainmail" -> {
+                rr(c, -48f, 30f, 48f, 50f, 8f, 0xFF9E9E9E.toInt())
+                var yy = 35f
+                var odd = false
+                while (yy <= 47f) {
+                    var x = if (odd) -36f else -40f
+                    while (x <= 40f) { dot(c, x, yy, 2.2f, 0xFF757575.toInt()); x += 8f }
+                    yy += 6f; odd = !odd
+                }
+            }
+            "md_amulet" -> {
+                line.color = 0xFFFFC107.toInt(); line.strokeWidth = 2.4f
+                path.reset(); path.moveTo(-26f, 31f); path.quadTo(0f, 54f, 26f, 31f); c.drawPath(path, line)
+                dot(c, 0f, 47f, 6.4f, 0xFFFFC107.toInt())
+                dot(c, 0f, 47f, 3.8f, 0xFFD32F2F.toInt())
             }
         }
     }

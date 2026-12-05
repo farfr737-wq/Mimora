@@ -81,12 +81,85 @@ fun Context.chip(text: String, color: Int, ic: Ic?): LinearLayout =
         })
     }
 
-/** Живой предпросмотр Mimora внутри приложения. Нажми — разозлится. */
+/**
+ * Живой предпросмотр Mimora внутри приложения.
+ * Провести пальцем — погладить (растёт доверие). Тап: если Mimora уже привык к хозяину — радуется, иначе сердится.
+ * Превью в магазине (id «shop») не реагируют на касания — их получает родитель.
+ */
 class PetView(ctx: Context, var pet: Pet) : View(ctx) {
     private val rt = PetRt()
+    private var downX = 0f
+    private var downY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var downT = 0L
+    private var moved = false
+    private var strokeAcc = 0f
+    private var flinched = false
+    private val tapTimes = ArrayList<Long>()
 
-    init {
-        setOnClickListener { rt.angryUntil = System.currentTimeMillis() + 2500 }
+    private val real: Boolean get() = pet.id != "shop"
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val now = System.currentTimeMillis()
+        val slop = 10f * resources.displayMetrics.density
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (!real) return false // превью в магазине: нажатие уходит родителю (строке списка)
+                downX = e.x; downY = e.y; lastX = e.x; lastY = e.y
+                downT = now; moved = false; strokeAcc = 0f; flinched = false
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!moved && Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > slop) {
+                    moved = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                if (moved) {
+                    strokeAcc += Math.hypot((e.x - lastX).toDouble(), (e.y - lastY).toDouble()).toFloat()
+                    val unit = width * 0.9f
+                    if (strokeAcc >= unit) {
+                        strokeAcc -= unit
+                        val joined = Bond.pet(context)
+                        if (joined) {
+                            rt.loveUntil = now + 3500
+                            android.widget.Toast.makeText(context, "Mimora привык к тебе! Теперь он радуется, когда его трогаешь", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    when {
+                        Bond.used(context) -> rt.loveUntil = now + 1200
+                        Bond.points(context) < 35f && !flinched -> {
+                            flinched = true
+                            rt.startledUntil = now + 700
+                        }
+                    }
+                }
+                lastX = e.x; lastY = e.y
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!moved && now - downT < 450L) tap(now)
+                return true
+            }
+        }
+        return true
+    }
+
+    private fun tap(now: Long) {
+        Bond.visit(context)
+        if (Bond.used(context)) {
+            rt.angryUntil = 0L
+            rt.happyUntil = now + 2200
+            if (Math.random() < 0.25) rt.loveUntil = now + 2000
+        } else {
+            rt.angryUntil = now + 2500
+            tapTimes.add(now)
+            tapTimes.removeAll { now - it > 4000L }
+            if (tapTimes.size >= 5) {
+                tapTimes.clear()
+                Bond.rough(context)
+            }
+        }
     }
 
     override fun onDraw(canvas: Canvas) {

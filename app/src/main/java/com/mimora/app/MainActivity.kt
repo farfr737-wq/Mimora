@@ -19,6 +19,7 @@ import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -82,6 +83,9 @@ class MainActivity : Activity() {
 
     // апгрейдер
     private var shopMode = 0 // 0 — магазин, 1 — апгрейдер
+    private var shopCat = "everyday" // категория магазина или "themes"
+    private var catScroll = 0
+    private var lastShopKey = ""
     private var upStake: String? = null
     private var upTarget: String? = null
     private var upSpinning = false
@@ -157,6 +161,10 @@ class MainActivity : Activity() {
         Engine.readBattery(this)
         Engine.syncWorld(this)
         MimoraService.start(this)
+        try {
+            Bond.visit(this)
+        } catch (_: Exception) {
+        }
         refreshHeadPet()
         fill(current)
         paintTabs()
@@ -338,6 +346,24 @@ class MainActivity : Activity() {
         )
         col.addView(hint, cardLp())
 
+        val bond = card()
+        bond.addView(cardHead(Ic.STAR, "Доверие", gold, chip(Bond.statusName(this), if (Bond.used(this)) good else textMuted, null)))
+        val bbar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = (Bond.fraction(this@MainActivity) * 100).toInt()
+            progressTintList = ColorStateList.valueOf(if (Bond.used(this@MainActivity)) good else accent)
+            progressBackgroundTintList = ColorStateList.valueOf(line)
+        }
+        bond.addView(bbar, LinearLayout.LayoutParams(MATCH, dp(10)).apply { topMargin = dp(10) })
+        bond.addView(
+            uiLbl(
+                if (Bond.used(this)) "Mimora привык к тебе: тапни по нему — он обрадуется, проведи пальцем — приятно погладишь."
+                else "Mimora ещё присматривается и на тычки сердится. Гладь его (води пальцем по нему) и не тыкай слишком часто — " +
+                    "так он привыкнет за 1–3 дня.", 13f, textMuted
+            ).apply { setPadding(0, dp(8), 0, 0) }
+        )
+        col.addView(bond, cardLp())
+
         col.addView(sectionTitle("МОИ MIMORA · ${pets.size}"))
         for (p in pets) {
             val c = card()
@@ -415,7 +441,7 @@ class MainActivity : Activity() {
                 list.removeAllViews()
                 val owned = Shop.accs.filter { Shop.owns(this, it.id) }
                 if (owned.isEmpty()) {
-                    list.addView(uiLbl("Пока ничего нет. В магазине аксессуары стоят 1–2 звезды.", 13f, textMuted))
+                    list.addView(uiLbl("Пока ничего нет. В магазине аксессуары стоят от 1 звезды.", 13f, textMuted))
                     list.addView(uiFill("В магазин", accent, Ic.BAG) {
                         close()
                         selectTab(2)
@@ -623,6 +649,20 @@ class MainActivity : Activity() {
     private fun fillShop() {
         val col = cols[2] ?: return
         if (shopMode == 1 && upSpinning) return // колесо крутится — не трогаем экран
+        // после покупки остаёмся на том же месте списка
+        val sv = pages[2]
+        val key = "$shopMode/$shopCat"
+        val keep = key == lastShopKey
+        val keepY = sv?.scrollY ?: 0
+        lastShopKey = key
+        if (keep && sv != null) {
+            sv.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
+                override fun onGlobalLayout() {
+                    sv.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                    sv.scrollTo(0, keepY)
+                }
+            })
+        }
         col.removeAllViews()
         val pets = Store.pets(this)
         val base = pets[0]
@@ -655,38 +695,129 @@ class MainActivity : Activity() {
         )
         col.addView(bal, cardLp())
 
-        col.addView(sectionTitle("АКСЕССУАРЫ"))
-        for (a in Shop.forSale) {
-            val owned = Shop.owns(this, a.id)
-            val c = card()
-            val r = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            r.addView(PetView(this, Pet("shop", "", base.bodyColor, base.eyeColor, listOf(a.id))), LinearLayout.LayoutParams(dp(84), dp(84)))
-            val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            info.addView(uiLbl(a.name, 16f, textMain, true))
-            info.addView(uiLbl(a.desc, 12f, textMuted))
-            info.addView(if (owned) chip("Куплено", good, Ic.CHECK) else starPrice(a.price), LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(6) })
-            r.addView(info, LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = dp(12) })
-            c.addView(r)
-            if (owned) {
-                c.addView(uiOutline("Надеть", accent, Ic.HANGER) {
-                    choosePet { p ->
-                        val next = p.acc.filter { Shop.find(it)?.slot != a.slot && it != a.id } + a.id
-                        Store.updatePet(this, p.id, acc = next)
-                        refreshHeadPet()
-                        toast("${p.name}: надето — ${a.name}")
-                    }
-                }, lpTop(10))
-            } else {
-                c.addView(uiFill("Купить за ${a.price}", accent, Ic.STAR) {
-                    buyItem(a.id, a.price, a.name) { fillShop(); refreshStars() }
-                }, lpTop(10))
-            }
-            col.addView(c, cardLp())
-        }
+        col.addView(catTabs(), cardLp())
+        if (shopCat == "themes") shopThemes(col) else shopCategory(col, base, shopCat)
+    }
 
+    /** Полоса вкладок категорий: Повседневные · Милые · Смешные · Minecraft · Roblox · Средневековье · Темы. */
+    private fun catTabs(): HorizontalScrollView {
+        val hs = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val all = Shop.cats + ("themes" to "Темы")
+        for ((id, title) in all) {
+            val on = shopCat == id
+            val b = uiLbl(title, 14f, if (on) Color.WHITE else textMuted, true).apply {
+                setPadding(dp(14), dp(9), dp(14), dp(9))
+                background = if (on) round(accent, 14) else round(cardBg, 14)
+                setOnClickListener {
+                    if (shopCat != id) {
+                        catScroll = hs.scrollX
+                        shopCat = id
+                        fillShop()
+                    }
+                }
+            }
+            row.addView(b, LinearLayout.LayoutParams(WRAP, WRAP).apply { rightMargin = dp(8) })
+        }
+        hs.addView(row)
+        hs.post { hs.scrollTo(catScroll, 0) }
+        return hs
+    }
+
+    private fun accCard(a: Acc, base: Pet): LinearLayout {
+        val owned = Shop.owns(this, a.id)
+        val c = card()
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        r.addView(PetView(this, Pet("shop", "", base.bodyColor, base.eyeColor, listOf(a.id))), LinearLayout.LayoutParams(dp(84), dp(84)))
+        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        info.addView(uiLbl(a.name, 16f, textMain, true))
+        info.addView(uiLbl(a.desc, 12f, textMuted))
+        info.addView(if (owned) chip("Куплено", good, Ic.CHECK) else starPrice(a.price), LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(6) })
+        r.addView(info, LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = dp(12) })
+        c.addView(r)
+        if (owned) {
+            c.addView(uiOutline("Надеть", accent, Ic.HANGER) {
+                choosePet { p ->
+                    val next = p.acc.filter { Shop.find(it)?.slot != a.slot && it != a.id } + a.id
+                    Store.updatePet(this, p.id, acc = next)
+                    refreshHeadPet()
+                    toast("${p.name}: надето — ${a.name}")
+                }
+            }, lpTop(10))
+        } else {
+            c.addView(uiFill("Купить за ${a.price}", accent, Ic.STAR) {
+                buyItem(a.id, a.price, a.name) { fillShop(); refreshStars() }
+            }, lpTop(10))
+        }
+        return c
+    }
+
+    private fun shopCategory(col: LinearLayout, base: Pet, cat: String) {
+        val title = Shop.cats.firstOrNull { it.first == cat }?.second ?: ""
+        val items = Shop.inCat(cat)
+        col.addView(sectionTitle("${title.uppercase()} · ${items.size}"))
+        for (a in items) col.addView(accCard(a, base), cardLp())
+        col.addView(packCard(base, cat, title), cardLp())
+    }
+
+    /** Пак в конце категории: всё, что ещё не куплено, со скидкой 25%. */
+    private fun packCard(base: Pet, cat: String, title: String): LinearLayout {
+        val left = Shop.packLeft(this, cat)
+        val c = card()
+        c.addView(
+            cardHead(Ic.BAG, "Пак «$title»", gold, chip("−${Shop.PACK_DISCOUNT}%", good, null))
+        )
+        if (left.isEmpty()) {
+            c.addView(uiLbl("Все предметы этой категории уже у тебя.", 13f, textMuted).apply { setPadding(0, dp(8), 0, 0) })
+            c.addView(chip("Весь пак собран", good, Ic.CHECK), LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(8) })
+            return c
+        }
+        c.addView(
+            uiLbl(
+                if (left.size == Shop.inCat(cat).size) "Все ${left.size} предметов категории разом, со скидкой."
+                else "Всё, что осталось в категории (${left.size} шт.), со скидкой.", 13f, textMuted
+            ).apply { setPadding(0, dp(8), 0, 0) }
+        )
+        val pv = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        for (a in left.take(5)) {
+            pv.addView(PetView(this, Pet("shop", "", base.bodyColor, base.eyeColor, listOf(a.id))), LinearLayout.LayoutParams(0, dp(58), 1f))
+        }
+        c.addView(pv)
+        val full = Shop.packFull(this, cat)
+        val price = Shop.packPrice(this, cat)
+        val pr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        pr.addView(starPrice(price))
+        pr.addView(uiLbl("$full", 14f, textMuted).apply {
+            paintFlags = paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
+            setPadding(dp(10), 0, 0, 0)
+        })
+        c.addView(pr)
+        c.addView(uiFill("Купить пак за $price", accent, Ic.STAR) {
+            if (Shop.buyPack(this, cat)) {
+                Engine.celebrate()
+                toast("Куплен пак «$title»")
+                fillShop(); refreshStars()
+            } else {
+                toast("Не хватает звёзд: нужно $price, у тебя ${Shop.balance(this)}")
+            }
+        }, lpTop(10))
+        return c
+    }
+
+    private fun shopThemes(col: LinearLayout) {
         col.addView(sectionTitle("ТЕМЫ ОФОРМЛЕНИЯ"))
         val curId = P.id
         for (t in Themes.all) {
@@ -727,7 +858,6 @@ class MainActivity : Activity() {
             col.addView(c, cardLp())
         }
     }
-
 
     // ---------- апгрейдер ----------
 

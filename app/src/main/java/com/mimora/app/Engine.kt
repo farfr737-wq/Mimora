@@ -374,27 +374,46 @@ object Engine {
             r.tapCount = 0
         }
         r.tapCount++
+        val used = try {
+            Bond.visit(ctx)
+            Bond.used(ctx)
+        } catch (_: Exception) {
+            true
+        }
         when {
-            r.tapCount >= 12 -> {
+            // радуется тапам, только когда привык к хозяину
+            used && r.tapCount >= 12 -> {
                 r.rainbowUntil = now + 12_000L
                 r.danceUntil = now + 12_000L
                 r.angryUntil = 0L
                 r.tapCount = 0
                 say("Секрет! Радужный режим!", 5000L, 3)
             }
-            r.tapCount >= 7 -> {
+            used && r.tapCount >= 7 -> {
                 r.danceUntil = now + 8000L
                 r.angryUntil = 0L
                 say("Танцуем!", 3500L, 3)
             }
-            r.tapCount == 3 -> {
+            used && r.tapCount == 3 -> {
                 r.angryUntil = 0L
                 r.happyUntil = now + 2500L
                 say("Хи-хи, щекотно!", 2500L, 3)
             }
+            used -> {
+                r.angryUntil = 0L
+                r.happyUntil = now + 2200L
+                if (Random.nextInt(4) == 0) r.loveUntil = now + 2000L
+            }
             else -> {
                 r.angryUntil = now + 3000L
                 if (pairs.containsKey(id)) rt(id, 1 - slot).startledUntil = now + 1000L
+                if (r.tapCount == 5) {
+                    try {
+                        Bond.rough(ctx)
+                    } catch (_: Exception) {
+                    }
+                    say("Не тыкай так! Я ещё не привык к тебе…", 4500L, 3)
+                }
             }
         }
         safeRender(ctx, id)
