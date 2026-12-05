@@ -80,6 +80,13 @@ class MainActivity : Activity() {
     private var draftView: PetView? = null
     private var homeStatus: TextView? = null
 
+    // апгрейдер
+    private var shopMode = 0 // 0 — магазин, 1 — апгрейдер
+    private var upStake: String? = null
+    private var upTarget: String? = null
+    private var upSpinning = false
+    private var upResult: Pair<Boolean, String>? = null
+
     private var tts: TextToSpeech? = null
     private var ttsOk = false
 
@@ -615,9 +622,16 @@ class MainActivity : Activity() {
 
     private fun fillShop() {
         val col = cols[2] ?: return
+        if (shopMode == 1 && upSpinning) return // колесо крутится — не трогаем экран
         col.removeAllViews()
         val pets = Store.pets(this)
         val base = pets[0]
+
+        col.addView(shopSwitch(), cardLp())
+        if (shopMode == 1) {
+            fillUpgrader(col, base)
+            return
+        }
 
         val bal = card()
         val bh = LinearLayout(this).apply {
@@ -642,7 +656,7 @@ class MainActivity : Activity() {
         col.addView(bal, cardLp())
 
         col.addView(sectionTitle("АКСЕССУАРЫ"))
-        for (a in Shop.accs) {
+        for (a in Shop.forSale) {
             val owned = Shop.owns(this, a.id)
             val c = card()
             val r = LinearLayout(this).apply {
@@ -712,6 +726,250 @@ class MainActivity : Activity() {
             c.addView(r)
             col.addView(c, cardLp())
         }
+    }
+
+
+    // ---------- апгрейдер ----------
+
+    /** Переключатель внутри магазина: Магазин | Апгрейдер. */
+    private fun shopSwitch(): LinearLayout {
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = round(cardBg, 16)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        fun seg(title: String, mode: Int, ic: Ic) {
+            val on = shopMode == mode
+            val v = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                background = if (on) round(accent, 12) else round(Color.TRANSPARENT, 12)
+                setOnClickListener {
+                    if (shopMode != mode && !upSpinning) {
+                        shopMode = mode
+                        fillShop()
+                    }
+                }
+            }
+            val fg = if (on) Color.WHITE else textMuted
+            v.addView(IconView(this, ic, fg, 1f), LinearLayout.LayoutParams(dp(16), dp(16)).apply { rightMargin = dp(7) })
+            v.addView(uiLbl(title, 14f, fg, true))
+            r.addView(v, LinearLayout.LayoutParams(0, WRAP, 1f))
+        }
+        seg("Магазин", 0, Ic.BAG)
+        seg("Апгрейдер", 1, Ic.ROCKET)
+        return r
+    }
+
+    private fun pickerRow(a: Acc, base: Pet, sub: String, enabled: Boolean, onClick: () -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(5), 0, dp(5))
+            alpha = if (enabled) 1f else 0.38f
+            addView(PetView(this@MainActivity, Pet("shop", "", base.bodyColor, base.eyeColor, listOf(a.id))), LinearLayout.LayoutParams(dp(62), dp(62)))
+            val t = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, 0, 0)
+            }
+            t.addView(uiLbl(a.name, 15f, textMain, true))
+            t.addView(uiLbl(sub, 12f, textMuted))
+            addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
+            if (enabled) setOnClickListener { onClick() }
+        }
+
+    private fun pickStake(base: Pet) {
+        val owned = Shop.accs.filter { Shop.owns(this, it.id) }.sortedBy { it.value }
+        sheet { box, close ->
+            box.addView(uiLbl("Что ставим?", 20f, textMain, true))
+            if (owned.isEmpty()) {
+                box.addView(uiLbl("У тебя пока нет аксессуаров. Купи что-нибудь в магазине.", 13f, textMuted))
+            }
+            for (a in owned) {
+                val has = Upgrader.targets(this, a).isNotEmpty()
+                box.addView(pickerRow(a, base, if (has) a.desc else "Не с чем апгрейдить", has) {
+                    close()
+                    upStake = a.id
+                    val t = upTarget?.let { Shop.find(it) }
+                    if (t == null || !Upgrader.targetOk(a, t) || Shop.owns(this, t.id)) upTarget = null
+                    upResult = null
+                    fillShop()
+                })
+            }
+            box.addView(uiOutline("Отмена", textMuted) { close() }, lpTop(10))
+        }.show()
+    }
+
+    private fun pickTarget(stake: Acc, base: Pet) {
+        val list = Shop.accs.filter { !Shop.owns(this, it.id) }.sortedBy { it.value }
+        sheet { box, close ->
+            box.addView(uiLbl("Что хотим получить?", 20f, textMain, true))
+            for (a in list) {
+                val ok = Upgrader.targetOk(stake, a)
+                val sub = if (ok) "Шанс: ${fmtChance(Upgrader.chance(stake, a))}" else "Не подходит для этой ставки"
+                box.addView(pickerRow(a, base, sub, ok) {
+                    close()
+                    upTarget = a.id
+                    upResult = null
+                    fillShop()
+                })
+            }
+            box.addView(uiOutline("Отмена", textMuted) { close() }, lpTop(10))
+        }.show()
+    }
+
+    private fun fmtChance(c: Double): String =
+        (if (c >= 10) "%.0f%%".format(c) else "%.1f%%".format(c)).replace('.', ',')
+
+    private fun fillUpgrader(col: LinearLayout, base: Pet) {
+        // уже не актуальные выборы сбрасываем
+        if (upStake != null && (Shop.find(upStake!!) == null || !Shop.owns(this, upStake!!))) upStake = null
+        if (upTarget != null && (Shop.find(upTarget!!) == null || Shop.owns(this, upTarget!!))) upTarget = null
+        val stake = upStake?.let { Shop.find(it) }
+        var target = upTarget?.let { Shop.find(it) }
+        if (stake != null && target != null && !Upgrader.targetOk(stake, target)) {
+            upTarget = null
+            target = null
+        }
+
+        val intro = card()
+        intro.addView(cardHead(Ic.ROCKET, "Апгрейдер"))
+        intro.addView(
+            uiLbl(
+                "Поставь свой аксессуар и выбери, что хочешь получить. Повезёт — получишь новый предмет, а ставка останется у тебя. " +
+                    "Не повезёт — ставка сгорит. Цель должна быть заметно ценнее ставки.", 13f, textMuted
+            ).apply { setPadding(0, dp(8), 0, 0) }
+        )
+        col.addView(intro, cardLp())
+
+        // ставка
+        val sc = card()
+        sc.addView(uiLbl("СТАВКА", 12f, textMuted, true))
+        val sr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        if (stake != null) {
+            sr.addView(PetView(this, Pet("shop", "", base.bodyColor, base.eyeColor, listOf(stake.id))), LinearLayout.LayoutParams(dp(70), dp(70)))
+            val t = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, 0, 0)
+            }
+            t.addView(uiLbl(stake.name, 16f, textMain, true))
+            t.addView(uiLbl(stake.desc, 12f, textMuted))
+            sr.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
+        } else {
+            sr.addView(uiLbl("Ничего не выбрано", 14f, textMuted), LinearLayout.LayoutParams(0, WRAP, 1f))
+        }
+        sc.addView(sr)
+        sc.addView(uiOutline(if (stake == null) "Выбрать аксессуар" else "Сменить", accent, Ic.HANGER) { pickStake(base) }, lpTop(10))
+        // быстрые проценты
+        sc.addView(uiLbl("Подобрать цель по шансу", 12f, textMuted).apply { setPadding(0, dp(12), 0, dp(2)) })
+        val pr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((i, pc) in intArrayOf(10, 25, 75).withIndex()) {
+            val b = uiFill("$pc%", if (stake != null) accent else line) {
+                val st = upStake?.let { Shop.find(it) }
+                if (st == null) {
+                    toast("Сначала выбери, что ставим")
+                } else {
+                    val pick = Upgrader.pickByPercent(this, st, pc)
+                    if (pick == null) {
+                        toast("Для «${st.name}» не нашлось подходящей цели")
+                    } else {
+                        upTarget = pick.id
+                        upResult = null
+                        fillShop()
+                    }
+                }
+            }
+            pr.addView(b, LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i > 0) leftMargin = dp(8) })
+        }
+        sc.addView(pr)
+        col.addView(sc, cardLp())
+
+        // цель
+        val tc = card()
+        tc.addView(uiLbl("ХОЧУ ПОЛУЧИТЬ", 12f, textMuted, true))
+        val tr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        if (target != null) {
+            tr.addView(PetView(this, Pet("shop", "", base.bodyColor, base.eyeColor, listOf(target.id))), LinearLayout.LayoutParams(dp(70), dp(70)))
+            val t = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, 0, 0)
+            }
+            t.addView(uiLbl(target.name, 16f, textMain, true))
+            t.addView(uiLbl(target.desc, 12f, textMuted))
+            tr.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
+        } else {
+            tr.addView(uiLbl("Ничего не выбрано", 14f, textMuted), LinearLayout.LayoutParams(0, WRAP, 1f))
+        }
+        tc.addView(tr)
+        tc.addView(uiOutline(if (target == null) "Выбрать цель" else "Сменить", accent, Ic.TARGET) {
+            val st = upStake?.let { Shop.find(it) }
+            if (st == null) toast("Сначала выбери, что ставим") else pickTarget(st, base)
+        }, lpTop(10))
+        col.addView(tc, cardLp())
+
+        // колесо
+        val wc = card()
+        wc.gravity = Gravity.CENTER_HORIZONTAL
+        val ready = stake != null && target != null
+        val chance = if (ready) Upgrader.chance(stake!!, target!!) else 0.0
+        val wheel = WheelView(this, good, red, if (P.light) 0xFF16202A.toInt() else 0xFF0B0F14.toInt(), Color.WHITE)
+        wheel.setChance(if (ready) chance else 50.0)
+        if (!ready) wheel.alpha = 0.45f
+        wc.addView(wheel, LinearLayout.LayoutParams(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        wc.addView(
+            uiLbl(if (ready) "Шанс на успех: ${fmtChance(chance)}" else "Выбери ставку и цель", 15f, textMain, true)
+                .apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(MATCH, WRAP)
+        )
+        val res = upResult
+        if (res != null) {
+            wc.addView(
+                chip(res.second, if (res.first) good else red, if (res.first) Ic.CHECK else Ic.CLOSE),
+                LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(8); gravity = Gravity.CENTER_HORIZONTAL }
+            )
+        }
+        wc.addView(uiFill("Крутить колесо", if (ready) accent else line, Ic.ROCKET) {
+            val st = upStake?.let { Shop.find(it) }
+            val tg = upTarget?.let { Shop.find(it) }
+            when {
+                upSpinning -> {}
+                st == null || tg == null -> toast("Выбери, что ставим и что хотим получить")
+                !Shop.owns(this, st.id) || Shop.owns(this, tg.id) || !Upgrader.targetOk(st, tg) -> {
+                    toast("Эта пара больше не подходит")
+                    fillShop()
+                }
+                else -> {
+                    val win = Upgrader.roll(Upgrader.chance(st, tg))
+                    // итог сохраняем сразу, до анимации — выйти из приложения и «передумать» не получится
+                    if (win) Shop.grant(this, tg.id) else Shop.take(this, st.id)
+                    upSpinning = true
+                    upResult = null
+                    wheel.spin(win) {
+                        upSpinning = false
+                        if (win) {
+                            upResult = true to "Победа! Получено: ${tg.name}"
+                            upTarget = null
+                            Engine.celebrate()
+                        } else {
+                            upResult = false to "Не повезло: ${st.name} потерян(а)"
+                            upStake = null
+                            upTarget = null
+                        }
+                        if (!isFinishing) {
+                            refreshHeadPet()
+                            fillShop()
+                        }
+                    }
+                }
+            }
+        }, lpTop(12))
+        col.addView(wc, cardLp())
     }
 
     // ---------- вкладка 4: карта ----------

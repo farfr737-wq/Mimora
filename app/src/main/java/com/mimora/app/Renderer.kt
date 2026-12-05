@@ -593,9 +593,302 @@ object Renderer {
                     rect.set(-49f, -10f, -42f, 4f); c.drawRoundRect(rect, 3f, 3f, fill)
                     rect.set(42f, -10f, 49f, 4f); c.drawRoundRect(rect, 3f, 3f, fill)
                 }
+                else -> {
+                    drawNew(c, id, body, eye)
+                    if (Shop.find(id)?.slot == Slot.HEAD) head = true
+                }
             }
         }
         return head
+    }
+
+    // ---------- косметика из апгрейдера ----------
+
+    private fun rr(c: Canvas, l: Float, t: Float, r: Float, b: Float, rad: Float, col: Int) {
+        fill.color = col
+        rect.set(l, t, r, b)
+        c.drawRoundRect(rect, rad, rad, fill)
+    }
+
+    private fun ov(c: Canvas, l: Float, t: Float, r: Float, b: Float, col: Int) {
+        fill.color = col
+        rect.set(l, t, r, b)
+        c.drawOval(rect, fill)
+    }
+
+    private fun dot(c: Canvas, x: Float, y: Float, r: Float, col: Int) {
+        fill.color = col
+        c.drawCircle(x, y, r, fill)
+    }
+
+    private fun poly(c: Canvas, col: Int, vararg f: Float) {
+        fill.color = col
+        path.reset()
+        path.moveTo(f[0], f[1])
+        var i = 2
+        while (i < f.size) {
+            path.lineTo(f[i], f[i + 1]); i += 2
+        }
+        path.close()
+        c.drawPath(path, fill)
+    }
+
+    private fun ln(c: Canvas, col: Int, w: Float, x1: Float, y1: Float, x2: Float, y2: Float) {
+        line.color = col
+        line.strokeWidth = w
+        c.drawLine(x1, y1, x2, y2, line)
+    }
+
+    private fun drawNew(c: Canvas, id: String, body: Int, eye: Int) {
+        val ts = System.currentTimeMillis() % 100000L / 1000f
+        when (id) {
+            // ---- голова ----
+            "cap" -> {
+                path.reset()
+                path.moveTo(-30f, -47f); path.quadTo(-30f, -65f, 0f, -65f); path.quadTo(30f, -65f, 30f, -47f); path.close()
+                fill.color = 0xFF1E88E5.toInt(); c.drawPath(path, fill)
+                rr(c, 6f, -52f, 48f, -46f, 3f, 0xFF1565C0.toInt())
+                dot(c, 0f, -65f, 2.6f, 0xFF0D47A1.toInt())
+            }
+            "beanie" -> {
+                path.reset()
+                path.moveTo(-32f, -48f); path.quadTo(-34f, -68f, 0f, -68f); path.quadTo(34f, -68f, 32f, -48f); path.close()
+                fill.color = 0xFFEF5350.toInt(); c.drawPath(path, fill)
+                rr(c, -34f, -54f, 34f, -45f, 4f, 0xFFC62828.toInt())
+                dot(c, 0f, -69f, 6f, Color.WHITE)
+            }
+            "headband" -> {
+                rr(c, -50f, -46f, 50f, -37f, 2f, 0xFFFF5252.toInt())
+                rr(c, -50f, -43f, 50f, -40f, 0f, Color.WHITE)
+            }
+            "flower" -> {
+                val fx = -28f; val fy = -53f
+                for (i in 0 until 5) {
+                    val a = i * TWO_PI / 5f
+                    dot(c, fx + 7.5f * cos(a), fy + 7.5f * sin(a), 5.6f, 0xFFFF80AB.toInt())
+                }
+                dot(c, fx, fy, 4.6f, 0xFFFFD54F.toInt())
+            }
+            "catears" -> for (sd in intArrayOf(-1, 1)) {
+                poly(c, 0xFF37474F.toInt(), sd * 44f, -47f, sd * 38f, -68f, sd * 16f, -49f)
+                poly(c, 0xFFFF8FB1.toInt(), sd * 37f, -50f, sd * 35f, -62f, sd * 24f, -50f)
+            }
+            "bunnyears" -> for (sd in intArrayOf(-1, 1)) {
+                val l = if (sd < 0) -32f else 16f
+                ov(c, l, -74f, l + 16f, -46f, 0xFFF5F5F5.toInt())
+                ov(c, l + 4f, -69f, l + 12f, -50f, 0xFFFFB3C7.toInt())
+            }
+            "propeller" -> {
+                rr(c, -9f, -57f, 9f, -47f, 4f, 0xFFFFB300.toInt())
+                ln(c, 0xFF455A64.toInt(), 3f, 0f, -57f, 0f, -62f)
+                val k = abs(cos(ts * 14f))
+                ln(c, 0xFFE53935.toInt(), 5f, -25f * k, -63f, 25f * k, -63f)
+                dot(c, 0f, -62f, 3f, 0xFF455A64.toInt())
+            }
+            "cowboy" -> {
+                val br = 0xFF8D6E63.toInt()
+                ov(c, -42f, -56f, 42f, -43f, br)
+                path.reset()
+                path.moveTo(-20f, -50f); path.quadTo(-23f, -68f, -9f, -65f); path.quadTo(0f, -60f, 9f, -65f)
+                path.quadTo(23f, -68f, 20f, -50f); path.close()
+                fill.color = br; c.drawPath(path, fill)
+                rr(c, -20.5f, -56f, 20.5f, -51f, 0f, 0xFF4E342E.toInt())
+            }
+            "chef" -> {
+                rr(c, -20f, -60f, 20f, -46f, 3f, Color.WHITE)
+                dot(c, -15f, -62f, 11f, Color.WHITE); dot(c, 0f, -68f, 12f, Color.WHITE); dot(c, 15f, -62f, 11f, Color.WHITE)
+                rr(c, -20f, -53f, 20f, -49f, 0f, 0xFFE0E0E0.toInt())
+            }
+            "pirate" -> {
+                path.reset()
+                path.moveTo(-46f, -46f); path.quadTo(-36f, -70f, 0f, -63f); path.quadTo(36f, -70f, 46f, -46f)
+                path.quadTo(0f, -53f, -46f, -46f); path.close()
+                fill.color = 0xFF212121.toInt(); c.drawPath(path, fill)
+                dot(c, 0f, -58f, 5f, Color.WHITE)
+                dot(c, -2f, -58.5f, 1.2f, 0xFF212121.toInt()); dot(c, 2f, -58.5f, 1.2f, 0xFF212121.toInt())
+                ln(c, Color.WHITE, 1.6f, -8f, -53f, 8f, -62f)
+                ln(c, Color.WHITE, 1.6f, 8f, -53f, -8f, -62f)
+            }
+            "wizard" -> {
+                poly(c, 0xFF3949AB.toInt(), -25f, -48f, 5f, -76f, 25f, -48f)
+                ov(c, -38f, -54f, 38f, -43f, 0xFF303F9F.toInt())
+                rr(c, -24f, -56f, 24f, -51f, 0f, 0xFFFFC107.toInt())
+                dot(c, -2f, -66f, 2.6f, 0xFFFFEB3B.toInt()); dot(c, 9f, -57f, 2f, 0xFFFFEB3B.toInt())
+            }
+            "horns" -> for (sd in intArrayOf(-1, 1)) {
+                poly(c, 0xFFD32F2F.toInt(), sd * 40f, -47f, sd * 47f, -67f, sd * 21f, -49f)
+            }
+            "halo" -> {
+                val bob = sin(ts * 3f) * 1.5f
+                line.color = al(0xFFFFE082.toInt(), 0.35f); line.strokeWidth = 9f
+                rect.set(-23f, -68f + bob, 23f, -57f + bob); c.drawOval(rect, line)
+                line.color = 0xFFFFD54F.toInt(); line.strokeWidth = 4f
+                c.drawOval(rect, line)
+            }
+            "viking" -> {
+                for (sd in intArrayOf(-1, 1)) {
+                    path.reset()
+                    path.moveTo(sd * 30f, -53f); path.quadTo(sd * 54f, -53f, sd * 52f, -72f)
+                    path.lineTo(sd * 45f, -69f); path.quadTo(sd * 46f, -61f, sd * 26f, -60f); path.close()
+                    fill.color = 0xFFFFF3E0.toInt(); c.drawPath(path, fill)
+                }
+                path.reset()
+                path.moveTo(-32f, -47f); path.quadTo(-32f, -67f, 0f, -67f); path.quadTo(32f, -67f, 32f, -47f); path.close()
+                fill.color = 0xFF90A4AE.toInt(); c.drawPath(path, fill)
+                rr(c, -33f, -53f, 33f, -46f, 2f, 0xFF607D8B.toInt())
+                ln(c, 0xFF607D8B.toInt(), 3f, 0f, -67f, 0f, -53f)
+            }
+            "crown" -> {
+                poly(c, 0xFFFFC107.toInt(), -27f, -47f, -31f, -68f, -14f, -57f, 0f, -72f, 14f, -57f, 31f, -68f, 27f, -47f)
+                rr(c, -27f, -53f, 27f, -47f, 0f, 0xFFFFA000.toInt())
+                dot(c, 0f, -58f, 3.4f, 0xFFE53935.toInt())
+                dot(c, -14f, -50f, 2.2f, 0xFF29B6F6.toInt()); dot(c, 14f, -50f, 2.2f, 0xFF29B6F6.toInt())
+            }
+            "unicorn" -> {
+                poly(c, 0xFFFFF8E1.toInt(), -7f, -48f, 1f, -78f, 7f, -48f)
+                val cols = intArrayOf(0xFFFF80AB.toInt(), 0xFF80D8FF.toInt(), 0xFFB9F6CA.toInt())
+                for ((i, col) in cols.withIndex()) {
+                    val y = -53f - i * 8f
+                    ln(c, col, 2.6f, -4.5f + i * 1.7f, y + 2f, 4.5f - i * 1.7f, y - 2f)
+                }
+                dot(c, -13f, -50f, 4.5f, 0xFFFF80AB.toInt()); dot(c, 13f, -50f, 4.5f, 0xFF80D8FF.toInt())
+            }
+            "diadem" -> {
+                poly(c, 0xFF81D4FA.toInt(), -28f, -47f, -33f, -70f, -15f, -58f, 0f, -75f, 15f, -58f, 33f, -70f, 28f, -47f)
+                rr(c, -28f, -53f, 28f, -47f, 0f, 0xFF29B6F6.toInt())
+                poly(c, Color.WHITE, 0f, -66f, -4.5f, -59f, 0f, -53f, 4.5f, -59f)
+                dot(c, -17f, -50f, 2.4f, Color.WHITE); dot(c, 17f, -50f, 2.4f, Color.WHITE)
+                for (i in 0 until 3) {
+                    val a = (sin(ts * 5f + i * 2.1f) * 0.5f + 0.5f)
+                    val sx = floatArrayOf(-26f, 22f, 4f)[i]; val sy = floatArrayOf(-64f, -66f, -78f)[i]
+                    ln(c, al(Color.WHITE, a), 1.8f, sx - 4f, sy, sx + 4f, sy)
+                    ln(c, al(Color.WHITE, a), 1.8f, sx, sy - 4f, sx, sy + 4f)
+                }
+            }
+            // ---- лицо ----
+            "mustache" -> {
+                val col = if (lum(body) < 0.3f) 0xFFC8A27A.toInt() else 0xFF3E2723.toInt()
+                for (sd in intArrayOf(-1, 1)) {
+                    path.reset()
+                    path.moveTo(0f, 14f); path.quadTo(sd * 9f, 9f, sd * 21f, 14f)
+                    path.quadTo(sd * 26f, 22f, sd * 15f, 19f); path.quadTo(sd * 6f, 18f, 0f, 20f); path.close()
+                    fill.color = col; c.drawPath(path, fill)
+                }
+            }
+            "eyepatch" -> {
+                ln(c, 0xFF111111.toInt(), 2.4f, -12f, -26f, 50f, -44f)
+                ln(c, 0xFF111111.toInt(), 2.4f, -40f, -18f, -50f, -18f)
+                rr(c, -40f, -28f, -6f, 11f, 8f, 0xFF111111.toInt())
+            }
+            "clownnose" -> {
+                dot(c, 0f, 9f, 9f, 0xFFE53935.toInt())
+                dot(c, -3f, 5.5f, 2.6f, al(Color.WHITE, 0.7f))
+            }
+            "monocle" -> {
+                line.color = 0xFFFFC107.toInt(); line.strokeWidth = 2.8f
+                c.drawCircle(22f, -9.5f, 19f, line)
+                line.strokeWidth = 1.4f
+                path.reset(); path.moveTo(36f, 4f); path.quadTo(46f, 26f, 34f, 46f); c.drawPath(path, line)
+            }
+            "glasses3d" -> {
+                rr(c, -42f, -28f, -3f, 10f, 6f, al(0xFFFF1744.toInt(), 0.5f))
+                rr(c, 3f, -28f, 42f, 10f, 6f, al(0xFF2979FF.toInt(), 0.5f))
+                line.color = 0xFF212121.toInt(); line.strokeWidth = 2.4f
+                rect.set(-42f, -28f, -3f, 10f); c.drawRoundRect(rect, 6f, 6f, line)
+                rect.set(3f, -28f, 42f, 10f); c.drawRoundRect(rect, 6f, 6f, line)
+                c.drawLine(-3f, -14f, 3f, -14f, line)
+            }
+            "heromask" -> {
+                path.reset()
+                path.fillType = Path.FillType.EVEN_ODD
+                rect.set(-50f, -32f, 50f, 14f); path.addRoundRect(rect, 16f, 16f, Path.Direction.CW)
+                rect.set(-38f, -28f, -6f, 8f); path.addOval(rect, Path.Direction.CW)
+                rect.set(6f, -28f, 38f, 8f); path.addOval(rect, Path.Direction.CW)
+                fill.color = 0xFF6A1B9A.toInt(); c.drawPath(path, fill)
+                path.fillType = Path.FillType.WINDING
+            }
+            "shades" -> {
+                rr(c, -44f, -29f, -3f, 12f, 9f, 0xFF111111.toInt())
+                rr(c, 3f, -29f, 44f, 12f, 9f, 0xFF111111.toInt())
+                ln(c, 0xFF111111.toInt(), 3f, -3f, -20f, 3f, -20f)
+                ln(c, al(Color.WHITE, 0.45f), 2.2f, -36f, -22f, -26f, -22f)
+                ln(c, al(Color.WHITE, 0.45f), 2.2f, 10f, -22f, 20f, -22f)
+            }
+            "vr" -> {
+                ln(c, 0xFF37474F.toInt(), 5f, -48f, -10f, -52f, -10f)
+                ln(c, 0xFF37474F.toInt(), 5f, 48f, -10f, 52f, -10f)
+                rr(c, -47f, -31f, 47f, 14f, 10f, 0xFF263238.toInt())
+                rr(c, -43f, -27f, 43f, 10f, 8f, al(eye, 0.3f))
+                ln(c, 0xFF455A64.toInt(), 3f, 0f, -31f, 0f, 14f)
+            }
+            "visor" -> {
+                val glow = 0.55f + 0.35f * sin(ts * 6f)
+                rr(c, -48f, -27f, 48f, 7f, 12f, 0xFF10151C.toInt())
+                rr(c, -44f, -16f, 44f, -8f, 4f, al(eye, 0.25f + 0.2f * glow))
+                rr(c, -42f, -14f, 42f, -10f, 2f, mix(eye, Color.WHITE, 0.45f * glow))
+            }
+            // ---- тело ----
+            "bowtie" -> {
+                poly(c, 0xFFE53935.toInt(), 0f, 39f, -17f, 30f, -17f, 48f)
+                poly(c, 0xFFE53935.toInt(), 0f, 39f, 17f, 30f, 17f, 48f)
+                rr(c, -4.5f, 34f, 4.5f, 44f, 2.5f, 0xFFB71C1C.toInt())
+            }
+            "tie" -> {
+                poly(c, Color.WHITE, -18f, 32f, 0f, 41f, -6f, 32f)
+                poly(c, Color.WHITE, 18f, 32f, 0f, 41f, 6f, 32f)
+                rr(c, -4.5f, 35f, 4.5f, 41f, 1.5f, 0xFF1565C0.toInt())
+                poly(c, 0xFF1565C0.toInt(), -4f, 41f, 4f, 41f, 8f, 50f, -8f, 50f)
+            }
+            "medal" -> {
+                ln(c, 0xFFE53935.toInt(), 5f, -9f, 32f, 0f, 44f)
+                ln(c, 0xFF1E88E5.toInt(), 5f, 9f, 32f, 0f, 44f)
+                dot(c, 0f, 46f, 7f, 0xFFFFC107.toInt())
+                dot(c, 0f, 46f, 4.2f, 0xFFFFE082.toInt())
+            }
+            "apron" -> {
+                poly(c, 0xFFFAFAFA.toInt(), -14f, 30f, 14f, 30f, 30f, 50f, -30f, 50f)
+                ln(c, 0xFFBDBDBD.toInt(), 2.4f, -14f, 30f, -18f, 25f)
+                ln(c, 0xFFBDBDBD.toInt(), 2.4f, 14f, 30f, 18f, 25f)
+                rr(c, -10f, 40f, 10f, 48f, 2.5f, 0xFFE0E0E0.toInt())
+            }
+            "cape" -> {
+                for (sd in intArrayOf(-1, 1)) poly(c, 0xFFD32F2F.toInt(), sd * 50f, 30f, sd * 63f, 64f, sd * 44f, 50f)
+                rr(c, -50f, 31f, 50f, 40f, 3f, 0xFFC62828.toInt())
+                dot(c, 0f, 35.5f, 3.8f, 0xFFFFC107.toInt())
+            }
+            "wings" -> for (sd in intArrayOf(-1, 1)) {
+                val flap = sin(ts * 4f) * 2f
+                path.reset()
+                path.moveTo(sd * 50f, 14f); path.quadTo(sd * 69f, -4f + flap, sd * 63f, -26f + flap)
+                path.quadTo(sd * 57f, -16f, sd * 53f, -19f); path.quadTo(sd * 57f, -6f, sd * 50f, -2f); path.close()
+                fill.color = 0xFFFFFFFF.toInt(); c.drawPath(path, fill)
+                line.color = 0xFFB0BEC5.toInt(); line.strokeWidth = 1.4f; c.drawPath(path, line)
+            }
+            "chain" -> {
+                line.color = 0xFFFFC107.toInt(); line.strokeWidth = 3.2f
+                path.reset(); path.moveTo(-26f, 31f); path.quadTo(0f, 58f, 26f, 31f); c.drawPath(path, line)
+                dot(c, 0f, 46f, 5.5f, 0xFFFFC107.toInt())
+                dot(c, -1.4f, 44.6f, 1.8f, al(Color.WHITE, 0.8f))
+            }
+            "armor" -> {
+                rr(c, -47f, 28f, 47f, 50f, 9f, 0xFF90A4AE.toInt())
+                ln(c, 0xFF607D8B.toInt(), 2.4f, 0f, 28f, 0f, 50f)
+                ln(c, 0xFF607D8B.toInt(), 2.4f, -47f, 38f, 47f, 38f)
+                dot(c, -47f, 31f, 8f, 0xFF78909C.toInt()); dot(c, 47f, 31f, 8f, 0xFF78909C.toInt())
+                for (x in floatArrayOf(-30f, -16f, 16f, 30f)) dot(c, x, 44f, 1.6f, 0xFF546E7A.toInt())
+            }
+            "jetpack" -> {
+                for (sd in intArrayOf(-1, 1)) {
+                    val l = if (sd < 0) -61f else 45f
+                    rr(c, l, -6f, l + 16f, 36f, 6f, 0xFF78909C.toInt())
+                    rr(c, l, -6f, l + 16f, 3f, 5f, 0xFFE53935.toInt())
+                    rr(c, l + 2f, 36f, l + 14f, 42f, 2f, 0xFF455A64.toInt())
+                    val len = 11f + 5f * sin(ts * 38f + sd)
+                    poly(c, 0xFFFFA726.toInt(), l + 2f, 42f, l + 14f, 42f, l + 8f, 42f + len)
+                    poly(c, 0xFFFFEE58.toInt(), l + 5f, 42f, l + 11f, 42f, l + 8f, 42f + len * 0.55f)
+                }
+            }
+        }
     }
 
     private fun drawSantaHat(c: Canvas) {

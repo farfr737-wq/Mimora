@@ -39,21 +39,67 @@ object Themes {
 
 enum class Slot { HEAD, FACE, BODY }
 
-class Acc(val id: String, val name: String, val desc: String, val price: Int, val slot: Slot)
+/**
+ * value — скрытая «валюта» предмета (1…200), нужна только для логики апгрейдера, пользователю не показывается.
+ * price — цена в звёздах; 0 значит «в магазине не продаётся, можно получить только в апгрейдере».
+ */
+class Acc(val id: String, val name: String, val desc: String, val price: Int, val slot: Slot, val value: Int = price)
 
 /** Магазин: аксессуары и темы за найденные на карте звёзды. */
 object Shop {
     val accs = listOf(
-        Acc("bow", "Бантик", "Аккуратный красный бант", 1, Slot.HEAD),
-        Acc("santa", "Новогодняя шапка", "Тёплая, с помпоном", 1, Slot.HEAD),
-        Acc("glasses", "Очки", "Круглые, как у умников", 1, Slot.FACE),
-        Acc("web", "Паутина", "Для Хэллоуина", 1, Slot.FACE),
-        Acc("tophat", "Цилиндр", "Для особых случаев", 2, Slot.HEAD),
-        Acc("witch", "Шляпа ведьмы", "Хэллоуин круглый год", 2, Slot.HEAD),
-        Acc("phones", "Наушники", "Музыка всегда с собой", 2, Slot.HEAD),
-        Acc("scarf", "Шарф", "Полосатый и тёплый", 2, Slot.BODY),
-        Acc("hoodie", "Худи", "Повседневка", 2, Slot.BODY)
+        // продаются в магазине
+        Acc("bow", "Бантик", "Аккуратный красный бант", 1, Slot.HEAD, 1),
+        Acc("santa", "Новогодняя шапка", "Тёплая, с помпоном", 1, Slot.HEAD, 1),
+        Acc("glasses", "Очки", "Круглые, как у умников", 1, Slot.FACE, 1),
+        Acc("web", "Паутина", "Для Хэллоуина", 1, Slot.FACE, 1),
+        Acc("tophat", "Цилиндр", "Для особых случаев", 2, Slot.HEAD, 2),
+        Acc("witch", "Шляпа ведьмы", "Хэллоуин круглый год", 2, Slot.HEAD, 2),
+        Acc("phones", "Наушники", "Музыка всегда с собой", 2, Slot.HEAD, 2),
+        Acc("scarf", "Шарф", "Полосатый и тёплый", 2, Slot.BODY, 2),
+        Acc("hoodie", "Худи", "Повседневка", 2, Slot.BODY, 2),
+        // только из апгрейдера: голова
+        Acc("cap", "Кепка", "Козырьком вперёд", 0, Slot.HEAD, 3),
+        Acc("beanie", "Шапка-бини", "С отворотом и помпоном", 0, Slot.HEAD, 5),
+        Acc("headband", "Повязка", "Для спорта и драйва", 0, Slot.HEAD, 7),
+        Acc("flower", "Цветок", "Весна прямо на макушке", 0, Slot.HEAD, 9),
+        Acc("catears", "Кошачьи ушки", "Мур-мяу", 0, Slot.HEAD, 12),
+        Acc("bunnyears", "Ушки зайца", "Длинные и мягкие", 0, Slot.HEAD, 15),
+        Acc("propeller", "Пропеллер", "Крутится от радости", 0, Slot.HEAD, 19),
+        Acc("cowboy", "Ковбойская шляпа", "Дикий Запад", 0, Slot.HEAD, 24),
+        Acc("chef", "Колпак повара", "Шеф на связи", 0, Slot.HEAD, 29),
+        Acc("pirate", "Треуголка пирата", "Йо-хо-хо", 0, Slot.HEAD, 35),
+        Acc("wizard", "Шляпа волшебника", "Со звёздами", 0, Slot.HEAD, 42),
+        Acc("horns", "Рожки", "Маленький бес", 0, Slot.HEAD, 50),
+        Acc("halo", "Нимб", "Почти ангел", 0, Slot.HEAD, 60),
+        Acc("viking", "Шлем викинга", "С рогами и характером", 0, Slot.HEAD, 72),
+        Acc("crown", "Корона", "Золотая, с рубином", 0, Slot.HEAD, 95),
+        Acc("unicorn", "Рог единорога", "Радужная магия", 0, Slot.HEAD, 140),
+        Acc("diadem", "Алмазная корона", "Самая редкая из всех", 0, Slot.HEAD, 200),
+        // только из апгрейдера: лицо
+        Acc("mustache", "Усы", "Солидные", 0, Slot.FACE, 4),
+        Acc("eyepatch", "Повязка на глаз", "Суровый вид", 0, Slot.FACE, 6),
+        Acc("clownnose", "Красный нос", "Цирк приехал", 0, Slot.FACE, 8),
+        Acc("monocle", "Монокль", "Для настоящих аристократов", 0, Slot.FACE, 11),
+        Acc("glasses3d", "3D-очки", "Красный и синий", 0, Slot.FACE, 14),
+        Acc("heromask", "Маска героя", "Тайная личность", 0, Slot.FACE, 18),
+        Acc("shades", "Тёмные очки", "Круто и точка", 0, Slot.FACE, 26),
+        Acc("vr", "VR-шлем", "Виртуальная реальность", 0, Slot.FACE, 38),
+        Acc("visor", "Кибер-визор", "Светящаяся полоса", 0, Slot.FACE, 80),
+        // только из апгрейдера: тело
+        Acc("bowtie", "Бабочка", "Строго и красиво", 0, Slot.BODY, 13),
+        Acc("tie", "Галстук", "Деловой стиль", 0, Slot.BODY, 17),
+        Acc("medal", "Медаль", "За заслуги", 0, Slot.BODY, 22),
+        Acc("apron", "Фартук", "Готовим вместе", 0, Slot.BODY, 31),
+        Acc("cape", "Красный плащ", "Развевается на ветру", 0, Slot.BODY, 46),
+        Acc("wings", "Крылья", "Лёгкие и белые", 0, Slot.BODY, 68),
+        Acc("chain", "Золотая цепь", "Тяжёлая и блестящая", 0, Slot.BODY, 85),
+        Acc("armor", "Доспехи", "Рыцарская броня", 0, Slot.BODY, 115),
+        Acc("jetpack", "Реактивный ранец", "Готов к взлёту", 0, Slot.BODY, 165)
     )
+
+    /** Что продаётся в магазине за звёзды. */
+    val forSale: List<Acc> get() = accs.filter { it.price > 0 }
 
     fun find(id: String): Acc? = accs.firstOrNull { it.id == id }
 
@@ -70,6 +116,21 @@ object Shop {
     fun balance(c: Context): Int {
         Fog.load(c)
         return (Fog.stars - spent(c)).coerceAtLeast(0)
+    }
+
+    /** Выдать предмет без списания звёзд (выигрыш в апгрейдере). */
+    fun grant(c: Context, id: String) {
+        val set = ownedSet(c) + id
+        prefs(c).edit().putString("owned", set.joinToString(",")).apply()
+    }
+
+    /** Забрать предмет (проигрыш в апгрейдере) и снять его со всех Mimora. */
+    fun take(c: Context, id: String) {
+        val set = ownedSet(c) - id
+        prefs(c).edit().putString("owned", set.joinToString(",")).apply()
+        for (p in Store.pets(c)) {
+            if (p.acc.contains(id)) Store.updatePet(c, p.id, acc = p.acc.filter { it != id })
+        }
     }
 
     fun buy(c: Context, id: String, price: Int): Boolean {
