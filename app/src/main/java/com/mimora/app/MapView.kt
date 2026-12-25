@@ -33,7 +33,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sinh
 
-/** Плитки OpenStreetMap с дисковым кэшем. Грузятся только для уже открытых (не в тумане) областей. */
+/** Плитки OpenStreetMap с дисковым кэшем. Грузятся по мере просмотра карты. */
 object Tiles {
     private val mem = LruCache<String, Bitmap>(160)
     private val pending = HashSet<String>()
@@ -90,12 +90,12 @@ object Tiles {
 }
 
 /**
- * Карта: плитки OSM + туман войны + места + маршрут. Жесты: сдвиг, щипок, двойной тап — приближение,
+ * Карта: плитки OSM (открыта вся) + звёзды рядом + места + найденные точки + маршрут. Жесты: сдвиг, щипок, двойной тап — приближение,
  * тап — выбрать точку, долгий тап — выбрать и предложить сохранить.
  */
 class MapView(ctx: Context) : View(ctx) {
     companion object {
-        const val MIN_ZOOM = 13.0
+        const val MIN_ZOOM = 5.0
         const val MAX_ZOOM = 19.0
     }
 
@@ -107,6 +107,42 @@ class MapView(ctx: Context) : View(ctx) {
     var selPlace: Place? = null
     var onPick: ((Double, Double, Place?) -> Unit)? = null
     var onLongPick: ((Double, Double, Place?) -> Unit)? = null
+    var hits: List<Hit> = emptyList()
+        set(v) {
+            field = v
+            invalidate()
+        }
+    var selHit: Hit? = null
+    var onHitPick: ((Hit) -> Unit)? = null
+
+    fun centerLat(): Double = latOf(cy)
+    fun centerLon(): Double = lonOf(cx)
+
+    /** Показать все точки в кадре. */
+    fun fitPoints(pts: List<Hit>) {
+        if (pts.isEmpty()) return
+        var minLa = 90.0; var maxLa = -90.0; var minLo = 180.0; var maxLo = -180.0
+        for (p in pts) {
+            minLa = min(minLa, p.lat); maxLa = max(maxLa, p.lat)
+            minLo = min(minLo, p.lon); maxLo = max(maxLo, p.lon)
+        }
+        val tcx = (nx(minLo) + nx(maxLo)) / 2
+        val tcy = (ny(minLa) + ny(maxLa)) / 2
+        setFollow(false)
+        if (width > 0 && height > 0) {
+            val dx = max(1e-7, nx(maxLo) - nx(minLo))
+            val dy = max(1e-7, ny(minLa) - ny(maxLa))
+            val zx = ln(width * 0.7 / (dx * 256.0)) / ln(2.0)
+            val zy = ln(height * 0.4 / (dy * 256.0)) / ln(2.0)
+            zoomTgt = min(zx, zy).coerceIn(12.0, 17.0)
+            flyCx = tcx
+            flyCy = tcy
+        } else {
+            cx = tcx
+            cy = tcy
+        }
+        invalidate()
+    }
 
     private val d = resources.displayMetrics.density
     private val bgColor = 0xFF263248.toInt()
@@ -127,6 +163,8 @@ class MapView(ctx: Context) : View(ctx) {
     private var snap = LongArray(0)
     private var snapVer = -1
     private var starCells = LongArray(0)
+    private var starLat = 0.0
+    private var starLon = 0.0
     private val tileOk = HashMap<String, Long>()
 
     private var leftN = 0.0
@@ -290,38 +328,8 @@ class MapView(ctx: Context) : View(ctx) {
         selLat = Double.NaN
         selLon = Double.NaN
         selPlace = null
+        selHit = null
         invalidate()
-    }
-
-    private fun tileRevealed(z: Int, x: Int, y: Int): Boolean {
-        val key = "$z/$x/$y"
-        val ver = Fog.version
-        val cached = tileOk[key]
-        if (cached != null && (cached shr 1).toInt() == ver) return (cached and 1L) == 1L
-        val ls = Fog.lonStep()
-        var ok = false
-        if (ls > 0.0) {
-            val n = 1 shl z
-            val lonL = x.toDouble() / n * 360.0 - 180.0
-            val lonR = (x + 1.0) / n * 360.0 - 180.0
-            val latT = latOf(y.toDouble() / n)
-            val latB = latOf((y + 1.0) / n)
-            val ci0 = Fog.ci(latB)
-            val ci1 = Fog.ci(latT)
-            val cj0 = Fog.cj(lonL)
-            val cj1 = Fog.cj(lonR)
-            loop@ for (i in ci0..ci1) {
-                for (j in cj0..cj1) {
-                    if (Fog.has(i, j)) {
-                        ok = true
-                        break@loop
-                    }
-                }
-            }
-        }
-        if (tileOk.size > 3000) tileOk.clear()
-        tileOk[key] = (ver.toLong() shl 1) or (if (ok) 1L else 0L)
-        return ok
     }
 
     override fun onDraw(c: Canvas) {
@@ -346,7 +354,6 @@ class MapView(ctx: Context) : View(ctx) {
         for (ty in y0..y1) {
             for (tx in x0..x1) {
                 val wx = ((tx % n) + n) % n
-                if (!tileRevealed(tz, wx, ty)) continue
                 val sx = ((tx.toDouble() / n - leftN) * wp).toFloat()
                 val sy = ((ty.toDouble() / n - topN) * wp).toFloat()
                 dst.set(sx, sy, sx + tilePx + 0.5f, sy + tilePx + 0.5f)
@@ -360,8 +367,8 @@ class MapView(ctx: Context) : View(ctx) {
             }
         }
 
-        drawFog(c, w, h, rightN, botN)
         drawStars(c, w, h)
+        drawHits(c)
         drawRoute(c)
         drawPlaces(c, w, h)
         drawSelection(c)
@@ -369,50 +376,32 @@ class MapView(ctx: Context) : View(ctx) {
         if (busy) postInvalidateOnAnimation()
     }
 
-    private fun drawFog(c: Canvas, w: Float, h: Float, rightN: Double, botN: Double) {
+    /** Звёзды показываются только рядом с тобой (~1 км); подойди на 190 м, и звезда твоя. */
+    private fun refreshNearStars() {
+        val me = Locator.last ?: return
         val ls = Fog.lonStep()
-        val sc = c.saveLayer(0f, 0f, w, h, null)
-        c.drawColor(fogColor)
-        if (ls > 0.0) {
-            if (snapVer != Fog.version) {
-                snap = Fog.snapshot()
-                snapVer = Fog.version
-                starCells = snap.filter { Fog.isStar(it) }.toLongArray()
-            }
-            val ciMin = Fog.ci(latOf(botN))
-            val ciMax = Fog.ci(latOf(topN))
-            val cjMin = Fog.cj(lonOf(leftN))
-            val cjMax = Fog.cj(lonOf(rightN))
-            if (ciMax - ciMin < 800 && cjMax - cjMin < 800) {
-                val rows = ciMax - ciMin + 1
-                val cols = cjMax - cjMin + 1
-                val ya = FloatArray(rows)
-                val yb = FloatArray(rows)
-                for (r in 0 until rows) {
-                    val ci = ciMin + r
-                    ya[r] = py((ci + 1) * Fog.LAT_STEP) - 0.5f
-                    yb[r] = py(ci * Fog.LAT_STEP) + 0.5f
-                }
-                val xa = FloatArray(cols)
-                val xb = FloatArray(cols)
-                for (q in 0 until cols) {
-                    val cj = cjMin + q
-                    xa[q] = px(cj * ls) - 0.5f
-                    xb[q] = px((cj + 1) * ls) + 0.5f
-                }
-                for (k in snap) {
-                    val ci = (k shr 32).toInt()
-                    val cj = k.toInt()
-                    if (ci < ciMin || ci > ciMax || cj < cjMin || cj > cjMax) continue
-                    c.drawRect(xa[cj - cjMin], ya[ci - ciMin], xb[cj - cjMin], yb[ci - ciMin], clearPaint)
-                }
+        if (ls <= 0.0) return
+        val moved = kotlin.math.abs(me.latitude - starLat) + kotlin.math.abs(me.longitude - starLon)
+        if (snapVer == Fog.version && moved < 0.0006) return
+        snapVer = Fog.version
+        starLat = me.latitude
+        starLon = me.longitude
+        val ci0 = Fog.ci(me.latitude)
+        val cj0 = Fog.cj(me.longitude)
+        val out = ArrayList<Long>()
+        for (i in ci0 - 11..ci0 + 11) {
+            for (j in cj0 - 11..cj0 + 11) {
+                val k = Fog.key(i, j)
+                if (Fog.isStar(k) && !Fog.has(i, j)) out.add(k)
             }
         }
-        c.restoreToCount(sc)
+        starCells = out.toLongArray()
     }
 
     private fun drawStars(c: Canvas, w: Float, h: Float) {
-        if (zoom < 14.5 || starCells.isEmpty()) return
+        if (zoom < 14.0) return
+        refreshNearStars()
+        if (starCells.isEmpty()) return
         val ls = Fog.lonStep()
         if (ls <= 0.0) return
         for (k in starCells) {
@@ -424,6 +413,20 @@ class MapView(ctx: Context) : View(ctx) {
             fill.color = 0x33FFD60A
             c.drawCircle(x, y, 13f * d, fill)
             Icons.draw(c, Ic.STAR, x, y, 17f * d, 0xFFFFC107.toInt())
+        }
+    }
+
+    private fun drawHits(c: Canvas) {
+        val sel = selHit
+        for (hh in hits) {
+            val x = px(hh.lon)
+            val y = py(hh.lat)
+            if (x < -40f || y < -60f || x > width + 40f || y > height + 40f) continue
+            if (hh === sel) continue
+            pin(c, x, y, hh.cat.ic, if (zoom >= 15.5) hh.name else null, false, 0xFFE8590C.toInt())
+        }
+        if (sel != null) {
+            pin(c, px(sel.lon), py(sel.lat), sel.cat.ic, sel.name, true)
         }
     }
 
@@ -463,8 +466,8 @@ class MapView(ctx: Context) : View(ctx) {
         Icons.draw(c, Ic.FLAG, fx, fy - 20f * d, 17f * d, Color.WHITE)
     }
 
-    private fun pin(c: Canvas, x: Float, y: Float, ic: Ic?, label: String?, selected: Boolean) {
-        fill.color = if (selected) 0xFFFFD60A.toInt() else 0xFF1F6FEB.toInt()
+    private fun pin(c: Canvas, x: Float, y: Float, ic: Ic?, label: String?, selected: Boolean, base: Int = 0xFF1F6FEB.toInt()) {
+        fill.color = if (selected) 0xFFFFD60A.toInt() else base
         path.reset()
         path.moveTo(x - 7f * d, y - 14f * d)
         path.lineTo(x, y)
@@ -506,7 +509,7 @@ class MapView(ctx: Context) : View(ctx) {
     }
 
     private fun drawSelection(c: Canvas) {
-        if (selLat.isNaN() || selPlace != null) return
+        if (selLat.isNaN() || selPlace != null || selHit != null) return
         pin(c, px(selLon), py(selLat), null, null, true)
     }
 
@@ -591,6 +594,25 @@ class MapView(ctx: Context) : View(ctx) {
         // свой пересчёт для попадания по маркеру
         val lN = cx - width / 2.0 / s
         val tN = cy - height / 2.0 / s
+        var bh: Hit? = null
+        var bd = 30f * d
+        for (hh in hits) {
+            val mx = ((nx(hh.lon) - lN) * s).toFloat()
+            val my = ((ny(hh.lat) - tN) * s).toFloat() - 20f * d
+            val dd = kotlin.math.hypot(mx - x, my - y)
+            if (dd < bd) {
+                bd = dd
+                bh = hh
+            }
+        }
+        val hh0 = bh
+        if (hh0 != null && !long) {
+            selHit = hh0
+            select(hh0.lat, hh0.lon, null)
+            onHitPick?.invoke(hh0)
+            return
+        }
+        selHit = null
         var hit: Place? = null
         var best = 30f * d
         for (p in Places.all(context)) {

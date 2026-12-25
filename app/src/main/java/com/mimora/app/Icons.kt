@@ -18,7 +18,8 @@ enum class Ic {
     STAR, TARGET, LIST, SOUND, MUTE, BELL, GLOBE, BATTERY, ROCKET,
     DOWNLOAD, UPLOAD, BOOK, CHECK, WARN, FLAG,
     TURN_L, TURN_R, ARR_UP, UTURN, CLOSE,
-    PALETTE, HANGER, MIC, SUN, MOON, CLOUD, ROUTE, LOCK, COMPASS, EDIT, TRASH
+    PALETTE, HANGER, MIC, SUN, MOON, CLOUD, ROUTE, LOCK, COMPASS, EDIT, TRASH,
+    GIFT, SEARCH, COFFEE, MED, BUS
 }
 
 object Icons {
@@ -406,6 +407,41 @@ object Icons {
                 p.reset(); p.moveTo(4f, 20f); p.lineTo(5f, 15.5f); p.lineTo(16f, 4.5f); p.lineTo(19.5f, 8f); p.lineTo(8.5f, 19f); p.close()
                 c.drawPath(p, st)
                 line(c, 14f, 6.5f, 17.5f, 10f)
+            }
+            Ic.GIFT -> {
+                rr(c, 4f, 11f, 20f, 21f, 2.2f)
+                rr(c, 3f, 7.5f, 21f, 11f, 1.8f)
+                line(c, 12f, 7.5f, 12f, 21f)
+                r.set(6.2f, 3f, 12f, 7.5f); c.drawOval(r, st)
+                r.set(12f, 3f, 17.8f, 7.5f); c.drawOval(r, st)
+            }
+            Ic.SEARCH -> {
+                c.drawCircle(10.5f, 10.5f, 6.2f, st)
+                line(c, 15.2f, 15.2f, 20.2f, 20.2f)
+            }
+            Ic.COFFEE -> {
+                p.reset()
+                p.moveTo(4.5f, 9f); p.lineTo(4.5f, 14f)
+                p.cubicTo(4.5f, 18.5f, 7.5f, 20f, 10.5f, 20f)
+                p.cubicTo(13.5f, 20f, 16.5f, 18.5f, 16.5f, 14f)
+                p.lineTo(16.5f, 9f); p.close()
+                c.drawPath(p, st)
+                arc(c, 13.5f, 9.5f, 20f, 16f, -90f, 180f)
+                line(c, 8f, 3.5f, 8f, 6f)
+                line(c, 12f, 3.5f, 12f, 6f)
+            }
+            Ic.MED -> {
+                rr(c, 4f, 4f, 20f, 20f, 4f)
+                line(c, 12f, 8f, 12f, 16f)
+                line(c, 8f, 12f, 16f, 12f)
+            }
+            Ic.BUS -> {
+                rr(c, 4.5f, 4f, 19.5f, 18f, 3f)
+                line(c, 4.5f, 11f, 19.5f, 11f)
+                dot(c, 8.5f, 14.8f, 1.2f)
+                dot(c, 15.5f, 14.8f, 1.2f)
+                line(c, 7.5f, 18f, 7.5f, 20.5f)
+                line(c, 16.5f, 18f, 16.5f, 20.5f)
             }
             Ic.TRASH -> {
                 line(c, 4.5f, 7f, 19.5f, 7f)

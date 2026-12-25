@@ -12,6 +12,8 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
@@ -45,6 +47,56 @@ class MainActivity : Activity() {
     private val warn get() = P.warn
     private val line get() = P.line
     private val gold = 0xFFFFC107.toInt()
+    private var giftTime: TextView? = null
+    private val tickH = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            val y = NewYear.pending(this@MainActivity)
+            val t = giftTime
+            if (y != 0 && t != null) {
+                val l = NewYear.left(y)
+                if (l <= 0L) {
+                    if (current == 0) fillMine()
+                    return
+                }
+                t.text = NewYear.fmtLeft(l)
+            }
+            tickH.postDelayed(this, 1000)
+        }
+    }
+
+    private fun giftCard(col: LinearLayout) {
+        val y = NewYear.pending(this)
+        if (y == 0) return
+        val open = NewYear.unlocked(y)
+        val c = card()
+        c.background = round(cardBg, 18, gold)
+        c.addView(cardHead(Ic.GIFT, if (open) "С Новым годом!" else "Подарок на Новый год", gold))
+        if (open) {
+            c.addView(uiLbl("Твой подарок готов: 3–5 эксклюзивных аксессуаров и 8–15 звёзд.", 13f, textMuted).apply { setPadding(0, dp(8), 0, dp(10)) })
+            c.addView(uiFill("Открыть подарок", 0xFFE69100.toInt(), Ic.GIFT) { openGift(y) })
+        } else {
+            val t = uiLbl(NewYear.fmtLeft(NewYear.left(y)), 24f, gold, true).apply { setPadding(0, dp(8), 0, 0) }
+            giftTime = t
+            c.addView(t)
+            c.addView(uiLbl("Откроется 1 января в 00:00. Внутри: 3–5 эксклюзивных аксессуаров и 8–15 звёзд.", 13f, textMuted).apply { setPadding(0, dp(4), 0, 0) })
+            c.setOnLongClickListener {
+                NewYear.show(this, NewYear.sample(), true) {}
+                true
+            }
+        }
+        col.addView(c, cardLp())
+    }
+
+    private fun openGift(y: Int) {
+        if (NewYear.claimed(this, y)) return
+        val r = NewYear.claim(this, y)
+        NewYear.show(this, r, false) {
+            refreshHeadPet()
+            refreshStars()
+            fill(current)
+        }
+    }
     private val red = 0xFFE5484D.toInt()
 
     private val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
@@ -168,10 +220,13 @@ class MainActivity : Activity() {
         refreshHeadPet()
         fill(current)
         paintTabs()
+        tickH.removeCallbacks(ticker)
+        tickH.post(ticker)
     }
 
     override fun onPause() {
         Engine.appVisible = false
+        tickH.removeCallbacks(ticker)
         super.onPause()
     }
 
@@ -334,6 +389,8 @@ class MainActivity : Activity() {
     private fun fillMine() {
         val col = cols[0] ?: return
         col.removeAllViews()
+        giftTime = null
+        giftCard(col)
         val pets = Store.pets(this)
 
         val hint = card()
@@ -684,12 +741,12 @@ class MainActivity : Activity() {
             setPadding(dp(14), 0, 0, 0)
         }
         bt.addView(uiLbl("${Shop.balance(this)} звёзд на счету", 20f, textMain, true))
-        bt.addView(uiLbl("Найдено ${Fog.stars} · потрачено ${Shop.spent(this)}", 12f, textMuted))
+        bt.addView(uiLbl("Найдено ${Fog.stars + Shop.bonus(this)} · потрачено ${Shop.spent(this)}", 12f, textMuted))
         bh.addView(bt)
         bal.addView(bh)
         bal.addView(
             uiLbl(
-                "Звёзды спрятаны на карте: примерно в каждой 50-й клетке. Гуляй, открывай туман и находи их.",
+                "Звёзды появляются на карте рядом с тобой. Гуляй, подходи к ним и собирай.",
                 13f, textMuted
             ).apply { setPadding(0, dp(10), 0, 0) }
         )
@@ -1123,7 +1180,7 @@ class MainActivity : Activity() {
             c.addView(uiLbl(title, 11f, textMuted).apply { gravity = Gravity.CENTER })
             stats.addView(c, LinearLayout.LayoutParams(0, WRAP, 1f).apply { rightMargin = dp(8) })
         }
-        stat("ОТКРЫТО", "%.1f км²".format(Fog.areaKm2()).replace('.', ','))
+        stat("ПРОЙДЕНО", "%.1f км²".format(Fog.areaKm2()).replace('.', ','))
         stat("ЗВЁЗД", "${Shop.balance(this)}")
         stat("МЕСТ", "${places.size}")
         col.addView(stats, cardLp())
@@ -1146,7 +1203,7 @@ class MainActivity : Activity() {
         lv.addView(bar, LinearLayout.LayoutParams(MATCH, dp(10)).apply { topMargin = dp(8) })
         lv.addView(
             uiLbl(
-                if (next == null) "Открыто клеток: $cells — максимум!" else "Клеток: $cells из $next до следующего уровня",
+                if (next == null) "Пройдено клеток: $cells — максимум!" else "Клеток: $cells из $next до следующего уровня",
                 12f, textMuted
             ).apply { setPadding(0, dp(6), 0, 0) }
         )
@@ -1234,7 +1291,7 @@ class MainActivity : Activity() {
         )
         col.addView(
             permCard(
-                Ic.PIN, "Точная геолокация", "Дом, места, туман на карте и маршруты. Без неё Mimora не знают, где ты.",
+                Ic.PIN, "Точная геолокация", "Дом, места, звёзды рядом, поиск и маршруты. Без неё Mimora не знают, где ты.",
                 fineOk(), "Разрешить"
             ) {
                 requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 1)

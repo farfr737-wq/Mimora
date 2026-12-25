@@ -153,8 +153,20 @@ object Shop {
         Acc("wings", "Крылья", "Лёгкие и белые", 0, Slot.BODY, 68),
         Acc("chain", "Золотая цепь", "Тяжёлая и блестящая", 0, Slot.BODY, 85),
         Acc("armor", "Доспехи", "Рыцарская броня", 0, Slot.BODY, 115),
-        Acc("jetpack", "Реактивный ранец", "Готов к взлёту", 0, Slot.BODY, 165)
+        Acc("jetpack", "Реактивный ранец", "Готов к взлёту", 0, Slot.BODY, 165),
+        // только из новогоднего подарка
+        Acc("ny_goldsanta", "Золотая шапка Деда Мороза", "Блестит ярче гирлянды", 0, Slot.HEAD, 180, "newyear"),
+        Acc("ny_snowflake", "Корона-снежинка", "Не тает даже в тепле", 0, Slot.HEAD, 170, "newyear"),
+        Acc("ny_fireworks", "Праздничный фейерверк", "Искры над головой", 0, Slot.HEAD, 190, "newyear"),
+        Acc("ny_tree", "Ёлочка", "С огоньками", 0, Slot.HEAD, 160, "newyear"),
+        Acc("ny_glasses", "Очки «2027»", "Встречаем год с размахом", 0, Slot.FACE, 175, "newyear"),
+        Acc("ny_carrot", "Морковка-нос", "Снеговик в душе", 0, Slot.FACE, 150, "newyear"),
+        Acc("ny_sweater", "Новогодний свитер", "Тёплый, с узором", 0, Slot.BODY, 165, "newyear"),
+        Acc("ny_garland", "Гирлянда", "Мигает в такт настроению", 0, Slot.BODY, 185, "newyear")
     )
+
+    /** Предметы, которые выдаёт только новогодний подарок. */
+    val giftPool: List<Acc> get() = accs.filter { it.cat == "newyear" }
 
     /** Что продаётся в магазине за звёзды. */
     val forSale: List<Acc> get() = accs.filter { it.price > 0 }
@@ -202,10 +214,17 @@ object Shop {
 
     fun spent(c: Context): Int = prefs(c).getInt("stars_spent", 0)
 
+    /** Звёзды, полученные не с карты (например, из подарка). */
+    fun bonus(c: Context): Int = prefs(c).getInt("stars_bonus", 0)
+
+    fun addStars(c: Context, n: Int) {
+        prefs(c).edit().putInt("stars_bonus", bonus(c) + n).apply()
+    }
+
     /** Звёзд на счету: найденные минус потраченные. */
     fun balance(c: Context): Int {
         Fog.load(c)
-        return (Fog.stars - spent(c)).coerceAtLeast(0)
+        return (Fog.stars + bonus(c) - spent(c)).coerceAtLeast(0)
     }
 
     /** Выдать предмет без списания звёзд (выигрыш в апгрейдере). */

@@ -28,7 +28,7 @@ object Upgrader {
 
     /** Подходящие цели для ставки: ещё не у игрока и дороже минимум на 20%. */
     fun targets(c: Context, stake: Acc): List<Acc> =
-        Shop.accs.filter { !Shop.owns(c, it.id) && targetOk(stake, it) }.sortedBy { it.value }
+        Shop.accs.filter { it.cat != "newyear" && !Shop.owns(c, it.id) && targetOk(stake, it) }.sortedBy { it.value }
 
     /** Цель, шанс на которую ближе всего к желаемому проценту. */
     fun pickByPercent(c: Context, stake: Acc, percent: Int): Acc? =

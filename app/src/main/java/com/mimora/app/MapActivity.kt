@@ -17,7 +17,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * Экран карты: туман войны, сохранённые места, маршрут «откуда → куда».
+ * Экран карты: открытая карта, звёзды рядом, поиск мест, сохранённые места, маршрут «откуда → куда».
  * Во время маршрута камера сама следует за тобой; потянул карту — слежение встаёт на паузу,
  * можно спокойно смотреть другие места, а кнопка «ко мне» (или 15 секунд тишины) вернёт камеру.
  */
@@ -34,6 +34,9 @@ class MapActivity : Activity() {
     private lateinit var voiceIcon: IconView
     private lateinit var returnPill: LinearLayout
     private lateinit var hint: LinearLayout
+    private lateinit var resBar: LinearLayout
+    private var curHit: Hit? = null
+    private var lastCat: SCat? = null
     private lateinit var P: Pal
     private val handler = Handler(Looper.getMainLooper())
     private var fromPlace: Place? = null
@@ -117,6 +120,7 @@ class MapActivity : Activity() {
         }
         followFab = fab(Ic.TARGET) { followMe() }
         followIcon = followFab.getChildAt(0) as IconView
+        fab(Ic.SEARCH) { showSearch() }
         fab(Ic.PLUS) { addHere() }
         fab(Ic.LIST) { showPlaces() }
         val vf = fab(if (Store.voice(this)) Ic.SOUND else Ic.MUTE) {
@@ -158,6 +162,15 @@ class MapActivity : Activity() {
         }
         bottom.addView(hint, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(10) })
 
+        resBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = round(plate, 18)
+            elevation = dp(6).toFloat()
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            visibility = View.GONE
+        }
+        bottom.addView(resBar, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(10) })
+
         card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = round(plate, 20)
@@ -173,10 +186,18 @@ class MapActivity : Activity() {
         setContentView(root)
 
         map.onFollowChange = { f -> paintFollow(f) }
-        map.onPick = { _, _, _ -> renderCard() }
-        map.onLongPick = { lat, lon, p ->
+        map.onPick = { _, _, _ ->
+            curHit = null
             renderCard()
-            if (p == null && Fog.isRevealed(this, lat, lon)) addPlaceDialog(lat, lon)
+        }
+        map.onHitPick = { h ->
+            curHit = h
+            renderCard()
+        }
+        map.onLongPick = { lat, lon, p ->
+            curHit = null
+            renderCard()
+            if (p == null) addPlaceDialog(lat, lon)
         }
 
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
@@ -190,19 +211,20 @@ class MapActivity : Activity() {
 
     private fun showFirstHint() {
         val sp = getSharedPreferences("mimora", MODE_PRIVATE)
-        if (sp.getBoolean("map_hint", false)) return
+        if (sp.getBoolean("map_hint2", false)) return
         hint.removeAllViews()
         hint.addView(uiLbl("Как устроена карта", 16f, P.text, true))
         hint.addView(
             uiLbl(
-                "Тёмное — туман: ты там ещё не был. Гуляй, и карта откроется. " +
-                    "Долгий тап по открытому месту — сохранить школу, магазин или дом друга. " +
+                "Карта открыта целиком. Звёзды появляются рядом с тобой — подойди к ним, и они твои. " +
+                    "Лупа справа — поиск магазинов, школ, ТЦ и других мест. " +
+                    "Долгий тап по карте — сохранить школу, магазин или дом друга. " +
                     "Нажми «Маршрут» — камера сама поедет за тобой, а карту можно свободно листать.",
                 13f, P.muted
             )
         )
         hint.addView(uiFill("Понятно") {
-            sp.edit().putBoolean("map_hint", true).apply()
+            sp.edit().putBoolean("map_hint2", true).apply()
             hint.visibility = View.GONE
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         hint.visibility = View.VISIBLE
@@ -289,7 +311,7 @@ class MapActivity : Activity() {
             "Жду GPS… выйди на улицу или включи геолокацию"
         } else {
             val area = "%.1f".format(Fog.areaKm2()).replace('.', ',')
-            "Открыто $area км² · звёзд: ${Shop.balance(this)} · мест: ${Places.all(this).size}"
+            "Пройдено $area км² · звёзд: ${Shop.balance(this)} · мест: ${Places.all(this).size}"
         }
 
         if (Nav.active) {
@@ -339,19 +361,14 @@ class MapActivity : Activity() {
             val lat = map.selLat
             val lon = map.selLon
             val sp = map.selPlace
-            val open = sp != null || Fog.isRevealed(this, lat, lon)
-            if (!open) {
-                card.addView(titleRow(Ic.CLOUD, "Здесь ещё туман", P.muted))
-                card.addView(uiLbl("Прогуляйся рядом — область откроется. Маршруты строятся только в открытые места.", 13f, P.muted).apply {
-                    setPadding(0, dp(8), 0, 0)
-                })
-                card.addView(row(uiOutline("Закрыть", P.muted) { clearSel() }))
-            } else {
-                card.addView(titleRow(sp?.type?.ic ?: Ic.PIN, sp?.title() ?: "Точка на карте"))
+            val hit = curHit
+            run {
+                card.addView(titleRow(hit?.cat?.ic ?: sp?.type?.ic ?: Ic.PIN, hit?.name ?: sp?.title() ?: "Точка на карте"))
                 val l = Locator.last
                 val sub = StringBuilder()
                 if (l != null) sub.append("От тебя: ${Geo.fmtDist(Geo.dist(l.latitude, l.longitude, lat, lon))}")
                 if (sp != null) sub.append(" · визитов: ${sp.visits}")
+                if (hit != null && hit.cat != SCat.ANY) sub.append(" · ${hit.cat.label.lowercase()}")
                 card.addView(uiLbl(sub.toString(), 13f, P.muted).apply { setPadding(0, dp(8), 0, 0) })
                 card.addView(
                     uiLbl("Откуда: ${fromPlace?.title() ?: "я здесь"} — сменить", 13f, P.accent, true).apply {
@@ -363,7 +380,7 @@ class MapActivity : Activity() {
                 val go = uiFill("Маршрут", P.accent, Ic.ROUTE) { goTo(dest) }
                 val close = uiOutline("Закрыть", P.muted) { clearSel() }
                 when {
-                    sp == null -> card.addView(row(go, uiOutline("Сохранить", P.accent, Ic.PLUS) { addPlaceDialog(lat, lon) }, close))
+                    sp == null -> card.addView(row(go, uiOutline("Сохранить", P.accent, Ic.PLUS) { addPlaceDialog(lat, lon, hit?.cat?.ptype, hit?.name) }, close))
                     sp.id != "home" -> card.addView(row(go, uiOutline("Удалить", 0xFFFF6B6B.toInt(), Ic.TRASH) { confirmDelete(sp) }, close))
                     else -> card.addView(row(go, close))
                 }
@@ -381,6 +398,7 @@ class MapActivity : Activity() {
     }
 
     private fun clearSel() {
+        curHit = null
         map.clearSelection()
         renderCard()
     }
@@ -391,8 +409,7 @@ class MapActivity : Activity() {
         val sl = map.selLat
         val so = map.selLon
         if (!sl.isNaN() && map.selPlace == null) {
-            if (Fog.isRevealed(this, sl, so)) addPlaceDialog(sl, so)
-            else Toast.makeText(this, "Эта область ещё в тумане", Toast.LENGTH_SHORT).show()
+            addPlaceDialog(sl, so, curHit?.cat?.ptype, curHit?.name)
             return
         }
         val l = Locator.last
@@ -403,9 +420,9 @@ class MapActivity : Activity() {
         addPlaceDialog(l.latitude, l.longitude)
     }
 
-    private fun addPlaceDialog(lat: Double, lon: Double) {
+    private fun addPlaceDialog(lat: Double, lon: Double, defType: PType? = null, defName: String? = null) {
         val types = PType.values().filter { it != PType.HOME }
-        var chosen = types[0]
+        var chosen = if (defType != null && defType in types) defType else types[0]
         sheet { box, close ->
             box.addView(uiLbl("Новое место", 20f, P.text, true))
             box.addView(uiLbl("Выбери тип — Mimora будет говорить «идём в школу?»", 13f, P.muted))
@@ -446,7 +463,7 @@ class MapActivity : Activity() {
             }
             paint()
             box.addView(grid)
-            val name = uiInput("Название (например, Школа №5)")
+            val name = uiInput("Название (например, Школа №5)", defName ?: "")
             box.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             box.addView(row(uiOutline("Отмена", P.muted) { close() }, uiFill("Сохранить") {
                 val p = Places.add(this, name.text.toString().trim().ifEmpty { chosen.label }, chosen, lat, lon)
@@ -499,6 +516,117 @@ class MapActivity : Activity() {
                 box.addView(placeRow(p.type.ic, p.title(), "визитов: ${p.visits}") {
                     map.flyTo(p.lat, p.lon, 16.5)
                     map.select(p.lat, p.lon, p)
+                    renderCard()
+                    close()
+                })
+            }
+        }.show()
+    }
+
+    // ---------- поиск мест ----------
+
+    private fun showSearch() {
+        sheet { box, close ->
+            box.addView(uiLbl("Поиск на карте", 20f, P.text, true))
+            box.addView(uiLbl("Название или категория. Нужен интернет.", 13f, P.muted))
+            val input = uiInput("Например: Магнит, школа 5, аптека")
+            box.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+            box.addView(uiFill("Найти", P.accent, Ic.SEARCH) {
+                val q = input.text.toString().trim()
+                if (q.isEmpty()) {
+                    Toast.makeText(this, "Введи, что искать", Toast.LENGTH_SHORT).show()
+                } else {
+                    close()
+                    runNameSearch(q)
+                }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+            box.addView(uiLbl("Рядом с центром карты", 12f, P.muted).apply { setPadding(0, dp(14), 0, dp(4)) })
+            val grid = GridLayout(this).apply { columnCount = 3 }
+            val w = (resources.displayMetrics.widthPixels - dp(32) - dp(40)) / 3
+            for (cat in SCat.values()) {
+                if (cat == SCat.ANY) continue
+                val tile = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    background = round(withAlpha(P.muted, 0.1f), 14)
+                    setPadding(0, dp(10), 0, dp(8))
+                    setOnClickListener {
+                        close()
+                        runCategory(cat)
+                    }
+                }
+                tile.addView(IconView(this, cat.ic, P.accent, 1f), LinearLayout.LayoutParams(dp(26), dp(26)))
+                tile.addView(uiLbl(cat.label, 12f, P.text).apply { gravity = Gravity.CENTER })
+                grid.addView(tile, GridLayout.LayoutParams().apply {
+                    width = w - dp(6)
+                    height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    setMargins(dp(3), dp(3), dp(3), dp(3))
+                })
+            }
+            box.addView(grid)
+        }.show()
+    }
+
+    private fun searchBusy(txt: String) {
+        resBar.removeAllViews()
+        resBar.addView(uiLbl(txt, 14f, P.muted))
+        resBar.visibility = View.VISIBLE
+    }
+
+    private fun runCategory(cat: SCat) {
+        val lat = map.centerLat()
+        val lon = map.centerLon()
+        searchBusy("Ищу: ${cat.label.lowercase()}…")
+        PlaceSearch.byCategory(cat, lat, lon) { res -> showResults(res, cat.label) }
+    }
+
+    private fun runNameSearch(q: String) {
+        val lat = map.centerLat()
+        val lon = map.centerLon()
+        searchBusy("Ищу: $q…")
+        PlaceSearch.byName(q, lat, lon) { res -> showResults(res, q) }
+    }
+
+    private fun showResults(res: List<Hit>?, what: String) {
+        if (isFinishing) return
+        if (res == null) {
+            resBar.visibility = View.GONE
+            Toast.makeText(this, "Не получилось: проверь интернет", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (res.isEmpty()) {
+            resBar.visibility = View.GONE
+            Toast.makeText(this, "Ничего не найдено. Сдвинь карту и попробуй ещё раз", Toast.LENGTH_LONG).show()
+            return
+        }
+        curHit = null
+        map.clearSelection()
+        map.hits = res
+        map.fitPoints(res.take(15))
+        resBar.removeAllViews()
+        resBar.addView(uiLbl("Найдено: ${res.size} · $what", 15f, P.text, true))
+        resBar.addView(row(uiFill("Список", P.accent, Ic.LIST) { showHitList(res) }, uiOutline("Очистить", P.muted, Ic.CLOSE) { clearResults() }))
+        resBar.visibility = View.VISIBLE
+        renderCard()
+    }
+
+    private fun clearResults() {
+        map.hits = emptyList()
+        curHit = null
+        map.clearSelection()
+        resBar.visibility = View.GONE
+        renderCard()
+    }
+
+    private fun showHitList(res: List<Hit>) {
+        sheet { box, close ->
+            box.addView(uiLbl("Найденные места", 20f, P.text, true))
+            for (h in res) {
+                box.addView(placeRow(h.cat.ic, h.name, Geo.fmtDist(h.dist)) {
+                    curHit = h
+                    map.selHit = h
+                    map.flyTo(h.lat, h.lon, 17.0)
+                    map.select(h.lat, h.lon, null)
                     renderCard()
                     close()
                 })

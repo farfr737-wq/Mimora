@@ -318,7 +318,7 @@ class MimoraService : Service(), SensorEventListener, LocationListener {
         val total = Fog.count
         val marks = intArrayOf(40, 250, 1000, 3000)
         val texts = arrayOf(
-            "Открыто 40 клеток карты! У меня выросла антенна!",
+            "Пройдено 40 клеток карты! У меня выросла антенна!",
             "250 клеток! Теперь у меня кепка!",
             "1000 клеток! Я король исследователей — корона!",
             "3000 клеток! Ты легенда прогулок!"
@@ -340,7 +340,7 @@ class MimoraService : Service(), SensorEventListener, LocationListener {
         }
         if (n >= 8 && now - lastExploreSay > 120_000L) {
             lastExploreSay = now
-            Engine.say("Ого, новый район! Открыто ${"%.1f".format(Fog.areaKm2()).replace('.', ',')} км²", 5000L, 2)
+            Engine.say("Ого, новый район! Пройдено ${"%.1f".format(Fog.areaKm2()).replace('.', ',')} км²", 5000L, 2)
         }
     }
 

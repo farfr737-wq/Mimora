@@ -596,6 +596,7 @@ object Renderer {
                 else -> {
                     drawNew(c, id, body, eye)
                     drawShopItem(c, id, body, eye)
+                    drawGift(c, id, body, eye)
                     if (Shop.find(id)?.slot == Slot.HEAD) head = true
                 }
             }
@@ -1247,6 +1248,110 @@ object Renderer {
                 path.reset(); path.moveTo(-26f, 31f); path.quadTo(0f, 54f, 26f, 31f); c.drawPath(path, line)
                 dot(c, 0f, 47f, 6.4f, 0xFFFFC107.toInt())
                 dot(c, 0f, 47f, 3.8f, 0xFFD32F2F.toInt())
+            }
+        }
+    }
+
+    // ---------- новогодние предметы (только из подарка) ----------
+
+    private fun drawGift(c: Canvas, id: String, body: Int, eye: Int) {
+        if (!id.startsWith("ny_")) return
+        val ts = System.currentTimeMillis() % 100000L / 1000f
+        when (id) {
+            "ny_goldsanta" -> {
+                path.reset()
+                path.moveTo(-32f, -47f); path.quadTo(-26f, -66f, 12f, -63f); path.quadTo(30f, -61f, 31f, -52f)
+                path.lineTo(33f, -47f); path.close()
+                fill.color = 0xFFFFC107.toInt(); c.drawPath(path, fill)
+                rr(c, -36f, -50f, 36f, -43f, 3.5f, 0xFFFFF8E1.toInt())
+                dot(c, 31f, -54f, 5f, 0xFFFFF8E1.toInt())
+                val tw = 0.6f + 0.4f * sin(ts * 5f)
+                star4(c, -8f, -58f, 5f * tw, 0xFFFFFFFF.toInt())
+                star4(c, 14f, -55f, 3.5f * (1.1f - tw * 0.5f), 0xFFFFFFFF.toInt())
+            }
+            "ny_snowflake" -> {
+                val rot = ts * 0.5f
+                for (k in 0 until 3) {
+                    val a = rot + k * 1.0472f
+                    val dx = cos(a) * 15f
+                    val dy = sin(a) * 15f
+                    ln(c, 0xFFB3E5FC.toInt(), 2.4f, -dx, -64f - dy, dx, -64f + dy)
+                    for (sgn in intArrayOf(-1, 1)) {
+                        val ex = sgn * dx
+                        val ey = -64f + sgn * dy
+                        dot(c, ex, ey, 2.2f, 0xFFE1F5FE.toInt())
+                        val bx = sgn * dx * 0.62f
+                        val by = -64f + sgn * dy * 0.62f
+                        ln(c, 0xFFB3E5FC.toInt(), 1.6f, bx, by, bx + cos(a + 0.9f) * 5f, by + sin(a + 0.9f) * 5f)
+                        ln(c, 0xFFB3E5FC.toInt(), 1.6f, bx, by, bx + cos(a - 0.9f) * 5f, by + sin(a - 0.9f) * 5f)
+                    }
+                }
+                dot(c, 0f, -64f, 3f, Color.WHITE)
+            }
+            "ny_fireworks" -> {
+                val cols = intArrayOf(0xFFFF5252.toInt(), 0xFFFFD740.toInt(), 0xFF40C4FF.toInt(), 0xFF69F0AE.toInt())
+                val ph = (ts * 1.4f) % 1f
+                val col = cols[((ts * 1.4f).toInt()) % 4]
+                for (k in 0 until 10) {
+                    val a = k * 0.6283f
+                    val r0 = 6f + ph * 16f
+                    val r1 = r0 + 6f * (1f - ph)
+                    ln(c, al(col, 1f - ph * 0.7f), 2.4f, cos(a) * r0, -66f + sin(a) * r0, cos(a) * r1, -66f + sin(a) * r1)
+                }
+                dot(c, 0f, -66f, 3f * (1f - ph) + 1f, Color.WHITE)
+            }
+            "ny_tree" -> {
+                poly(c, 0xFF2E7D32.toInt(), -24f, -48f, 0f, -70f, 24f, -48f)
+                poly(c, 0xFF388E3C.toInt(), -18f, -58f, 0f, -78f, 18f, -58f)
+                star4(c, 0f, -80f, 5f, 0xFFFFD740.toInt())
+                val on = ((ts * 3f).toInt() % 2) == 0
+                dot(c, -9f, -53f, 2.2f, if (on) 0xFFFF5252.toInt() else 0xFFFFD740.toInt())
+                dot(c, 8f, -56f, 2.2f, if (on) 0xFF40C4FF.toInt() else 0xFFFF5252.toInt())
+                dot(c, 0f, -65f, 2.2f, if (on) 0xFFFFD740.toInt() else 0xFF40C4FF.toInt())
+                dot(c, -3f, -47f, 2.2f, 0xFFFF5252.toInt())
+            }
+            "ny_glasses" -> {
+                for (sx in intArrayOf(-1, 1)) {
+                    val x = sx * 22f
+                    rr(c, x - 17f, -22f, x + 17f, 3f, 6f, 0xFFFFC107.toInt())
+                    rr(c, x - 14.5f, -19.5f, x + 14.5f, 0.5f, 4.5f, al(0xFF1A237E.toInt(), 0.55f))
+                }
+                ln(c, 0xFFFFC107.toInt(), 2.4f, -5f, -12f, 5f, -12f)
+                txt.textSize = 14f
+                txt.color = Color.WHITE
+                c.drawText("20", -22f, -4.5f, txt)
+                c.drawText("27", 22f, -4.5f, txt)
+            }
+            "ny_carrot" -> {
+                poly(c, 0xFFFF7043.toInt(), -6f, 6f, 6f, 6f, 0f, 28f)
+                ln(c, 0xFFE64A19.toInt(), 1.4f, -3f, 12f, 3f, 12f)
+                ln(c, 0xFFE64A19.toInt(), 1.4f, -2f, 18f, 2f, 18f)
+                poly(c, 0xFF43A047.toInt(), -2f, 6f, 2f, 6f, 0f, 1f)
+            }
+            "ny_sweater" -> {
+                rr(c, -50f, 31f, 50f, 50f, 9f, 0xFFC62828.toInt())
+                rr(c, -15f, 31f, 15f, 36f, 2f, 0xFFFFF8E1.toInt())
+                var x = -40f
+                var odd = false
+                while (x <= 40f) {
+                    star4(c, x, if (odd) 45f else 39f, 3.4f, 0xFFFFF8E1.toInt())
+                    x += 13f
+                    odd = !odd
+                }
+                rr(c, -50f, 47f, 50f, 50f, 1f, 0xFF2E7D32.toInt())
+            }
+            "ny_garland" -> {
+                line.color = 0xFF2E7D32.toInt(); line.strokeWidth = 2.4f
+                path.reset(); path.moveTo(-48f, 26f); path.quadTo(0f, 52f, 48f, 26f)
+                c.drawPath(path, line)
+                val cols = intArrayOf(0xFFFF5252.toInt(), 0xFFFFD740.toInt(), 0xFF40C4FF.toInt(), 0xFF69F0AE.toInt())
+                for (k in 0 until 7) {
+                    val t = (k + 0.5f) / 7f
+                    val x = (1 - t) * (1 - t) * -48f + 2 * (1 - t) * t * 0f + t * t * 48f
+                    val y = (1 - t) * (1 - t) * 26f + 2 * (1 - t) * t * 52f + t * t * 26f
+                    val on = (((ts * 2.5f).toInt() + k) % 2) == 0
+                    dot(c, x, y + 3f, if (on) 3.6f else 2.6f, al(cols[(k + (ts * 2.5f).toInt()) % 4], if (on) 1f else 0.55f))
+                }
             }
         }
     }
